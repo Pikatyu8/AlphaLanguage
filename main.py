@@ -5,16 +5,30 @@ import time
 
 import torch
 
+from src.core.config import (
+    Config,
+    MorphologyConfig,
+    TrafficWorldConfig,
+    World2DConfig,
+)
+from src.core.metrics import evaluate
 from src.v1_static.agents import Receiver, Sender
 from src.v1_static.cli import analyze_language, interactive_session
-from src.core.config import Config, TrafficWorldConfig, World2DConfig
-from src.core.metrics import evaluate
-from src.v3_traffic.ppo_traffic import load_traffic_checkpoint, train_traffic_world
-from src.v2_grid.ppo_train import train_2d_world
-from src.v2_grid.replay_2d import replay_session
-from src.v3_traffic.replay_traffic import replay_traffic_session
 from src.v1_static.train import imitate_teacher, interact_train
 from src.v1_static.world import build_dataset, concept_to_str, tokens_to_phonetic
+from src.v2_grid.ppo_train import train_2d_world
+from src.v2_grid.replay_2d import replay_session
+from src.v3_traffic.ppo_traffic import load_traffic_checkpoint, train_traffic_world
+from src.v3_traffic.replay_traffic import replay_traffic_session
+from src.v4_morphology.exec_2d import train_executor_2d
+from src.v4_morphology.replay_morph import (
+    load_morph_checkpoint,
+    replay_morph_session,
+    save_morph_checkpoint,
+)
+from src.v4_morphology.replay_morph import analyze_morph_lexicon
+from src.v4_morphology.train_morph import evaluate_morph, train_morph_language
+from src.v4_morphology.world_morph import build_morph_dataset
 
 
 def set_seed(seed: int):
@@ -116,29 +130,63 @@ def run_traffic(device: torch.device, eval_only: bool, ckpt_path: str | None):
     replay_traffic_session(sender, receiver, cfg, device)
 
 
+def run_morph(device: torch.device, eval_only: bool, ckpt_path: str | None):
+    cfg = MorphologyConfig()
+    if ckpt_path is not None:
+        cfg.ckpt_path = ckpt_path
+    set_seed(cfg.seed)
+    gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    print(f"Starting AlphaLanguage Morphology + 2D on {device} ({gpu_name})")
+
+    _, test_x = build_morph_dataset(cfg, device)
+    if eval_only:
+        if not os.path.exists(cfg.ckpt_path):
+            raise FileNotFoundError(
+                f"Checkpoint '{cfg.ckpt_path}' not found. Run training first without --eval-only."
+            )
+        sender, receiver, executor = load_morph_checkpoint(cfg, device, cfg.ckpt_path)
+    else:
+        train_x, test_x = build_morph_dataset(cfg, device)
+        sender, receiver = train_morph_language(train_x, test_x, cfg, device)
+        te_stats = evaluate_morph(sender, receiver, test_x, cfg)
+        if te_stats["attr_acc"] < 0.70:
+            print(
+                f"\n[WARN] Stage 1 Attr Acc is {te_stats['attr_acc']*100:.1f}% (<70%). "
+                "Skipping Stage 2 2D PPO and printing lexicon diagnostics."
+            )
+            analyze_morph_lexicon(sender, test_x, cfg)
+            return
+        executor = train_executor_2d(sender, receiver, cfg, device)
+        save_morph_checkpoint(sender, receiver, executor, cfg.ckpt_path)
+
+    replay_morph_session(sender, receiver, executor, test_x, cfg, device)
+
+
 def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["traffic", "2d", "v1"],
-        default="traffic",
-        help="Experiment mode: 'traffic' (2D lights + two-way), '2d' (baseline 2D), 'v1' (4-attr)",
+        choices=["morph", "traffic", "2d", "v1"],
+        default="morph",
+        help="Experiment mode",
     )
     parser.add_argument(
         "--eval-only",
         action="store_true",
-        help="Skip training, load saved binary checkpoint from bin/, and launch replay",
+        help="Load saved binary checkpoint from bin/ and launch inspector",
     )
     parser.add_argument(
         "--ckpt",
         type=str,
         default=None,
-        help="Custom path to saved model binary (default: bin/alpha_traffic.bin)",
+        help="Custom path to saved model binary",
     )
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "traffic":
+    if args.mode == "morph":
+        run_morph(device, args.eval_only, args.ckpt)
+    elif args.mode == "traffic":
         run_traffic(device, args.eval_only, args.ckpt)
     elif args.mode == "2d":
         run_2d(device)
