@@ -13,12 +13,12 @@ class Config:
     batch_size: int = 128
 
     # Iterated Learning schedule
-    bootstrap_steps: int = 700
-    num_generations: int = 12
-    imitation_steps: int = 140
-    imitation_subset: float = 0.35
-    interact_steps: int = 350
-    len_penalty: float = 0.02
+    bootstrap_steps: int = 2500
+    num_generations: int = 10
+    imitation_steps: int = 300
+    imitation_subset: float = 0.40
+    interact_steps: int = 1200
+    len_penalty: float = 0.002
 
     attr_names: List[str] = field(
         default_factory=lambda: ["Object", "Action", "Color", "Manner"]

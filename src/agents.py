@@ -17,6 +17,7 @@ class Sender(nn.Module):
             nn.Tanh(),
         )
         self.emb = nn.Embedding(cfg.vocab_size, cfg.hidden_dim)
+        self.pos_emb = nn.Embedding(cfg.max_len, cfg.hidden_dim)
         self.gru = nn.GRUCell(cfg.hidden_dim, cfg.hidden_dim)
         self.head = nn.Linear(cfg.hidden_dim, cfg.vocab_size)
         self.sos = nn.Parameter(torch.zeros(1, cfg.hidden_dim))
@@ -24,7 +25,8 @@ class Sender(nn.Module):
     def forward(self, x_idx: torch.Tensor, tau: float = 1.0, eval_mode: bool = False):
         batch_size = x_idx.size(0)
         dev = x_idx.device
-        h = self.encoder(encode_concepts(x_idx, self.cfg.num_vals))
+        h_enc = self.encoder(encode_concepts(x_idx, self.cfg.num_vals))
+        h = h_enc
         inp = self.sos.expand(batch_size, -1)
 
         alive = torch.ones(batch_size, 1, device=dev)
@@ -36,7 +38,9 @@ class Sender(nn.Module):
         seq_tokens = []
 
         for t in range(self.cfg.max_len):
-            h = self.gru(inp, h)
+            t_idx = torch.full((batch_size,), t, dtype=torch.long, device=dev)
+            pos = self.pos_emb(t_idx)
+            h = self.gru(inp + pos + h_enc, h)
             logits = self.head(h)
             if t == 0:
                 # Forbid immediate <EOS> on the first token
@@ -63,12 +67,16 @@ class Sender(nn.Module):
         self, x_idx: torch.Tensor, target_tokens: torch.Tensor
     ) -> torch.Tensor:
         batch_size = x_idx.size(0)
-        h = self.encoder(encode_concepts(x_idx, self.cfg.num_vals))
+        dev = x_idx.device
+        h_enc = self.encoder(encode_concepts(x_idx, self.cfg.num_vals))
+        h = h_enc
         inp = self.sos.expand(batch_size, -1)
         all_logits = []
 
         for t in range(self.cfg.max_len):
-            h = self.gru(inp, h)
+            t_idx = torch.full((batch_size,), t, dtype=torch.long, device=dev)
+            pos = self.pos_emb(t_idx)
+            h = self.gru(inp + pos + h_enc, h)
             logits = self.head(h)
             all_logits.append(logits)
             inp = self.emb(target_tokens[:, t])
@@ -81,7 +89,9 @@ class Receiver(nn.Module):
         super().__init__()
         self.cfg = cfg
         self.emb = nn.Embedding(cfg.vocab_size, cfg.hidden_dim)
+        self.pos_emb = nn.Embedding(cfg.max_len, cfg.hidden_dim)
         self.gru = nn.GRUCell(cfg.hidden_dim, cfg.hidden_dim)
+        self.norm = nn.LayerNorm(cfg.hidden_dim)
         self.heads = nn.ModuleList(
             [nn.Linear(cfg.hidden_dim, cfg.num_vals) for _ in range(cfg.num_attrs)]
         )
@@ -92,13 +102,19 @@ class Receiver(nn.Module):
         dev = msg_onehot.device
         h = self.h0.expand(batch_size, -1)
         alive = torch.ones(batch_size, 1, device=dev)
+        h_pool = torch.zeros(batch_size, self.cfg.hidden_dim, device=dev)
+        count_alive = torch.zeros(batch_size, 1, device=dev)
 
         for t in range(msg_onehot.size(1)):
             tok_t = msg_onehot[:, t, :]
             # Freeze hidden state on <EOS> to prevent padding leakage
             alive = alive * (1.0 - tok_t[:, 0:1])
-            emb_t = tok_t @ self.emb.weight
+            t_idx = torch.full((batch_size,), t, dtype=torch.long, device=dev)
+            emb_t = (tok_t @ self.emb.weight) + self.pos_emb(t_idx)
             h_next = self.gru(emb_t, h)
             h = alive * h_next + (1.0 - alive) * h
+            h_pool = h_pool + alive * h
+            count_alive = count_alive + alive
 
-        return [head(h) for head in self.heads]
+        pooled = self.norm(h_pool / count_alive.clamp(min=1.0))
+        return [head(pooled) for head in self.heads]

@@ -31,10 +31,10 @@ def main():
         f"World size: {len(all_x)} | Train: {len(train_x)} | Unseen test: {len(test_x)}\n"
     )
     print(
-        f"{'Generation':<11} | {'Train Acc':<9} | {'Unseen Acc':<10} | "
+        f"{'Generation':<11} | {'Train Acc':<9} | {'Unseen Acc':<10} | {'Attr Acc':<8} | "
         f"{'Len':<5} | {'TopSim':<7} | {'PosDis':<7} | {'Time'}"
     )
-    print("-" * 75)
+    print("-" * 86)
 
     t0 = time.time()
     sender = Sender(cfg).to(device)
@@ -45,7 +45,8 @@ def main():
     te = evaluate(sender, receiver, test_x, cfg)
     print(
         f"{'Gen 0 (raw)':<11} | {tr['exact_acc']*100:8.1f}% | {te['exact_acc']*100:9.1f}% | "
-        f"{te['avg_len']:5.2f} | {te['topsim']:7.3f} | {te['posdis']:7.3f} | {time.time()-t0:4.1f}s"
+        f"{te['attr_acc']*100:7.1f}% | {te['avg_len']:5.2f} | {te['topsim']:7.3f} | "
+        f"{te['posdis']:7.3f} | {time.time()-t0:4.1f}s"
     )
 
     for gen in range(1, cfg.num_generations + 1):
@@ -61,7 +62,8 @@ def main():
         te = evaluate(sender, receiver, test_x, cfg)
         print(
             f"{f'Gen {gen}':<11} | {tr['exact_acc']*100:8.1f}% | {te['exact_acc']*100:9.1f}% | "
-            f"{te['avg_len']:5.2f} | {te['topsim']:7.3f} | {te['posdis']:7.3f} | {time.time()-tg:4.1f}s"
+            f"{te['attr_acc']*100:7.1f}% | {te['avg_len']:5.2f} | {te['topsim']:7.3f} | "
+            f"{te['posdis']:7.3f} | {time.time()-tg:4.1f}s"
         )
 
     analyze_language(sender, all_x, cfg)

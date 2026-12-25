@@ -12,7 +12,7 @@ def interact_train(
     steps: int,
     cfg: Config,
     tau_start: float = 1.5,
-    tau_end: float = 0.7,
+    tau_end: float = 0.6,
 ):
     params = list(sender.parameters()) + list(receiver.parameters())
     opt = torch.optim.AdamW(params, lr=2e-3)
@@ -32,7 +32,9 @@ def interact_train(
         task_loss = sum(
             F.cross_entropy(logits_list[k], bx[:, k]) for k in range(cfg.num_attrs)
         )
-        loss = task_loss + cfg.len_penalty * lengths.mean()
+        # Apply length penalty only after initial warmup so attributes do not collapse
+        pen_weight = cfg.len_penalty if frac > 0.25 else 0.0
+        loss = task_loss + pen_weight * lengths.mean()
 
         opt.zero_grad()
         loss.backward()
