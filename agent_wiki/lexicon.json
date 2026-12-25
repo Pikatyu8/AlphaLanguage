@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "phonemes": [
     "",
     "a",
@@ -21,7 +21,10 @@
     "Entity",
     "Condition",
     "Action",
-    "Sector"
+    "Sector",
+    "Connector",
+    "Outcome",
+    "EventVerb"
   ],
   "entries": [
     {
@@ -33,7 +36,7 @@
         5,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -46,7 +49,7 @@
         5,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -59,7 +62,7 @@
         1,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -72,7 +75,7 @@
         6,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -85,7 +88,7 @@
         10,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -98,7 +101,7 @@
         0,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -111,7 +114,7 @@
         1,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -124,7 +127,7 @@
         4,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -137,7 +140,7 @@
         12,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -150,7 +153,7 @@
         0,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -163,7 +166,7 @@
         7,
         12
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -176,7 +179,7 @@
         2,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -189,7 +192,7 @@
         4,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -202,7 +205,7 @@
         9,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -215,7 +218,7 @@
         2,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -228,7 +231,7 @@
         5,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -241,7 +244,7 @@
         9,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -254,7 +257,7 @@
         8,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -267,7 +270,7 @@
         4,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -280,7 +283,7 @@
         10,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -293,7 +296,7 @@
         5,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -306,7 +309,7 @@
         2,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -319,7 +322,7 @@
         2,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -332,7 +335,7 @@
         8,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -345,7 +348,7 @@
         10,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -358,7 +361,7 @@
         1,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -371,7 +374,7 @@
         5,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -384,7 +387,7 @@
         12,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -397,7 +400,7 @@
         10,
         0
       ],
-      "status": "candidate",
+      "status": "locked",
       "source": "emergent",
       "notes": ""
     },
@@ -408,6 +411,188 @@
       "syls": [
         2,
         9,
+        0
+      ],
+      "status": "locked",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Connector",
+      "meaning": "then",
+      "word": "lota",
+      "syls": [
+        12,
+        11,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Connector",
+      "meaning": "because",
+      "word": "loe",
+      "syls": [
+        12,
+        2,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Connector",
+      "meaning": "but",
+      "word": "loa",
+      "syls": [
+        12,
+        1,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Connector",
+      "meaning": "therefore",
+      "word": "lomalo",
+      "syls": [
+        12,
+        7,
+        12
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Outcome",
+      "meaning": "succeeded",
+      "word": "tase",
+      "syls": [
+        11,
+        10,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Outcome",
+      "meaning": "failed",
+      "word": "ta",
+      "syls": [
+        11,
+        0,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Outcome",
+      "meaning": "blocked",
+      "word": "taka",
+      "syls": [
+        11,
+        6,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Outcome",
+      "meaning": "not",
+      "word": "tana",
+      "syls": [
+        11,
+        8,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "EventVerb",
+      "meaning": "overheated",
+      "word": "oka",
+      "syls": [
+        4,
+        6,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "EventVerb",
+      "meaning": "triggered",
+      "word": "ose",
+      "syls": [
+        4,
+        10,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "EventVerb",
+      "meaning": "approached",
+      "word": "malo",
+      "syls": [
+        7,
+        12,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "EventVerb",
+      "meaning": "attempted",
+      "word": "seri",
+      "syls": [
+        10,
+        9,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "EventVerb",
+      "meaning": "stopped",
+      "word": "ouka",
+      "syls": [
+        4,
+        5,
+        6
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "EventVerb",
+      "meaning": "needs",
+      "word": "eo",
+      "syls": [
+        2,
+        4,
         0
       ],
       "status": "candidate",

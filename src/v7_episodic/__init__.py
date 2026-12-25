@@ -1,0 +1,1 @@
+"""Episodic causal narration and 16x16 multi-room 2D station execution."""

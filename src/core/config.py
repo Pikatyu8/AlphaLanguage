@@ -265,3 +265,27 @@ class ReadableConfig:
     @property
     def total_input_dim(self) -> int:
         return sum(self.attr_dims)
+
+
+@dataclass
+class EpisodicConfig:
+    seed: int = 42
+    grid_size: int = 16
+    max_story_len: int = 32
+    hidden_dim: int = 128
+
+    # StoryListener training
+    train_stories: int = 8000
+    eval_stories: int = 1500
+    listener_epochs: int = 18
+    listener_bs: int = 128
+    listener_lr: float = 1e-3
+
+    # 16x16 Station PPO Executor
+    exec_num_envs: int = 256
+    exec_max_steps: int = 48
+    exec_updates: int = 280
+    exec_hidden_dim: int = 192
+    exec_lr: float = 3.5e-4
+
+    ckpt_path: str = "bin/alpha_episodic.bin"
