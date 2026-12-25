@@ -1,3 +1,4 @@
+import argparse
 import random
 import time
 
@@ -5,8 +6,10 @@ import torch
 
 from src.agents import Receiver, Sender
 from src.cli import analyze_language, interactive_session
-from src.config import Config
+from src.config import Config, World2DConfig
 from src.metrics import evaluate
+from src.ppo_train import train_2d_world
+from src.replay_2d import replay_session
 from src.train import imitate_teacher, interact_train
 from src.world import build_dataset, concept_to_str, tokens_to_phonetic
 
@@ -18,11 +21,9 @@ def set_seed(seed: int):
         torch.cuda.manual_seed_all(seed)
 
 
-def main():
+def run_v1(device: torch.device):
     cfg = Config()
     set_seed(cfg.seed)
-
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
     print(f"Starting AlphaLanguage v0.1 on {device} ({gpu_name})")
 
@@ -80,6 +81,33 @@ def main():
             print(f"  {tokens_to_phonetic(t, cfg):18s}  ==  {concept_to_str(c, cfg)}")
 
     interactive_session(sender, receiver, test_x, cfg)
+
+
+def run_2d(device: torch.device):
+    cfg = World2DConfig()
+    set_seed(cfg.seed)
+    gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    print(f"Starting AlphaLanguage 2D World on {device} ({gpu_name})")
+
+    sender, receiver = train_2d_world(cfg, device)
+    replay_session(sender, receiver, cfg, device)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
+    parser.add_argument(
+        "--mode",
+        choices=["2d", "v1"],
+        default="2d",
+        help="Experiment mode: '2d' for egocentric 2D RL world, 'v1' for 4-attr game",
+    )
+    args = parser.parse_args()
+
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if args.mode == "2d":
+        run_2d(device)
+    else:
+        run_v1(device)
 
 
 if __name__ == "__main__":

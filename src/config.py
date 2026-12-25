@@ -43,3 +43,45 @@ class Config:
         assert len(self.syllables) == self.vocab_size
         assert len(self.attr_names) == self.num_attrs
         assert all(len(v) == self.num_vals for v in self.attr_values)
+
+
+@dataclass
+class World2DConfig:
+    seed: int = 42
+    grid_size: int = 7          # 5x5 playable interior + border walls
+    num_walls: int = 3
+    max_steps: int = 20
+    num_envs: int = 512
+
+    # Communication channel (0 = <SILENT>, 1..15 = active syllables)
+    vocab_size: int = 16
+    msg_len: int = 2
+    hidden_dim: int = 128
+
+    # PPO hyperparameters
+    total_updates: int = 420
+    ppo_epochs: int = 4
+    num_minibatches: int = 4
+    lr: float = 3e-4
+    gamma: float = 0.98
+    gae_lambda: float = 0.95
+    clip_eps: float = 0.2
+    vf_coef: float = 0.5
+    ent_coef_start: float = 0.025
+    ent_coef_end: float = 0.005
+
+    # Anti-synonym & sparse speech regularization (after warmup)
+    warmup_frac: float = 0.25
+    speech_cost_max: float = 0.015
+    synonym_coef_max: float = 0.03
+
+    syllables: List[str] = field(
+        default_factory=lambda: [
+            ".",  # 0 = <SILENT>
+            "ka", "tu", "mo", "ri", "va", "ze", "lo", "pa",
+            "su", "ne", "da", "ki", "ro", "fa", "te",
+        ]
+    )
+
+    def __post_init__(self):
+        assert len(self.syllables) == self.vocab_size
