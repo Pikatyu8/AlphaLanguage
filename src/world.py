@@ -30,9 +30,4 @@ def concept_to_str(concept: List[int], cfg: Config) -> str:
 
 
 def tokens_to_phonetic(tok_list: List[int], cfg: Config) -> str:
-    out = []
-    for t in tok_list:
-        if t == 0:
-            break
-        out.append(cfg.syllables[t])
-    return "-".join(out) if out else "<empty>"
+    return "-".join(cfg.syllables[t] for t in tok_list) if tok_list else "<empty>"

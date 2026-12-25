@@ -12,25 +12,16 @@ from src.world import concept_to_str, tokens_to_phonetic
 @torch.no_grad()
 def analyze_language(sender: Sender, all_x: torch.Tensor, cfg: Config):
     sender.eval()
-    _, msg_toks, _ = sender(all_x, eval_mode=True)
+    _, msg_toks = sender(all_x, eval_mode=True)
     concepts = all_x.cpu().tolist()
-    toks_all = msg_toks.cpu().tolist()
-
-    msgs = [
-        [t for t in row] if 0 not in row else row[: row.index(0)]
-        for row in toks_all
-    ]
+    msgs = msg_toks.cpu().tolist()
 
     print("\n" + "=" * 68)
     print("DECODED EMERGENT LANGUAGE (Positional Lexicon)")
     print("=" * 68)
 
-    for p in range(cfg.max_len):
-        col = [m[p] if p < len(m) else 0 for m in msgs]
-        active_cnt = sum(t != 0 for t in col)
-        if active_cnt < len(msgs) * 0.2:
-            continue
-
+    for p in range(cfg.msg_len):
+        col = [m[p] for m in msgs]
         mis = []
         for k in range(cfg.num_attrs):
             mi, hx = mutual_info(col, [c[k] for c in concepts])
@@ -42,8 +33,7 @@ def analyze_language(sender: Sender, all_x: torch.Tensor, cfg: Config):
         print(f"\n[Position {p + 1}] -> governs '{cfg.attr_names[best_k]}' (alignment: {purity:.1f}%)")
         token_to_vals = defaultdict(list)
         for t, c in zip(col, concepts):
-            if t != 0:
-                token_to_vals[t].append(c[best_k])
+            token_to_vals[t].append(c[best_k])
 
         for t, vals in sorted(token_to_vals.items(), key=lambda item: -len(item[1])):
             if len(vals) < 10:
@@ -78,7 +68,7 @@ def interactive_session(
         elif cmd == "1":
             target = random.choice(test_list)
             t_tensor = torch.tensor([target], device=test_x.device)
-            _, toks, _ = sender(t_tensor, eval_mode=True)
+            _, toks = sender(t_tensor, eval_mode=True)
             phrase = tokens_to_phonetic(toks[0].cpu().tolist(), cfg)
 
             options = [target]
@@ -111,7 +101,7 @@ def interactive_session(
             ):
                 c = [int(x) for x in raw]
                 t_tensor = torch.tensor([c], device=test_x.device)
-                onehot, toks, _ = sender(t_tensor, eval_mode=True)
+                onehot, toks = sender(t_tensor, eval_mode=True)
                 preds = [lg.argmax(dim=-1).item() for lg in receiver(onehot)]
                 print(f"  Meaning:          {concept_to_str(c, cfg)}")
                 print(f"  AlphaLanguage:    >>> {tokens_to_phonetic(toks[0].cpu().tolist(), cfg)} <<<")
