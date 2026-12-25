@@ -224,6 +224,15 @@ class ReadableMissionGrid2D:
         shuf_pos = self.obj_pos[b_idx.unsqueeze(-1), self.obj_perm]
         shuf_attrs = self.obj_attrs[b_idx.unsqueeze(-1), self.obj_perm]
 
+        # Sensor showing if the cell directly ahead contains any shuffled object (no target leak)
+        front_objs = torch.stack(
+            [
+                ((fy == shuf_pos[:, oi, 0]) & (fx == shuf_pos[:, oi, 1])).float()
+                for oi in range(3)
+            ],
+            dim=-1,
+        )
+
         dims = self.cfg.attr_dims
         o0 = dims[0]
         o1 = o0 + dims[1]
@@ -271,6 +280,7 @@ class ReadableMissionGrid2D:
                 self._rel_ego_coords(self.gate_pos[:, 0]),
                 self._rel_ego_coords(self.gate_pos[:, 1]),
                 torch.stack([front_wall, front_g, front_r], dim=-1),
+                front_objs,
                 *obj_feats,
             ],
             dim=-1,
@@ -362,7 +372,7 @@ class ReadableMissionGrid2D:
 def compute_v5_obs_dim(cfg: ReadableConfig) -> int:
     d = cfg.attr_dims
     per_obj = 2 + d[0] + d[1] + d[2] + d[4] + 5
-    return cfg.total_input_dim + 4 + 3 + 3 * per_obj
+    return cfg.total_input_dim + 4 + 3 + 3 + 3 * per_obj
 
 
 def train_executor_v5(

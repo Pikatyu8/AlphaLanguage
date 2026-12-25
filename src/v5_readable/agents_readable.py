@@ -41,6 +41,10 @@ class ReadableSender(nn.Module):
         # Phonotactic rules: no repeated consecutive syllables (aa, kaka, riri)
         # and no CV -> V ending vowel clash (kaa, see, rii, loo, taa)
         forbid = torch.zeros(P, P)
+        # Once a word hits a silent 0 slot, all remaining slots must stay silent
+        # (prevents invisible collisions like [ri, se, ''] vs [ri, '', se])
+        for next_i in range(1, P):
+            forbid[0, next_i] = -1e9
         p_names = cfg.phonemes
         for prev_i in range(1, P):
             forbid[prev_i, prev_i] = -1e9
@@ -76,8 +80,7 @@ class ReadableSender(nn.Module):
             else:
                 tok_s = F.gumbel_softmax(logits_s, tau=tau, hard=True, dim=-1)
 
-            is_sounded = 1.0 - tok_s[:, 0:1]
-            last_tok_oh = is_sounded * tok_s + (1.0 - is_sounded) * last_tok_oh
+            last_tok_oh = tok_s
             tok_oh_list.append(tok_s)
 
         return (
@@ -105,8 +108,7 @@ class ReadableSender(nn.Module):
             tgt_s = target_syls[:, s]
             losses.append(F.cross_entropy(logits_s, tgt_s))
             tgt_oh = F.one_hot(tgt_s, P).float()
-            is_sounded = (tgt_s != 0).float().unsqueeze(-1)
-            last_tok_oh = is_sounded * tgt_oh + (1.0 - is_sounded) * last_tok_oh
+            last_tok_oh = tgt_oh
 
         return torch.stack(losses).mean()
 

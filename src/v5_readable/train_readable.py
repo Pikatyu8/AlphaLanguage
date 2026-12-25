@@ -10,19 +10,39 @@ from src.v5_readable.agents_readable import ReadableReceiver, ReadableSender
 from src.v5_readable.lexicon_env import ConceptMeta
 
 
+def word_collision_loss(raw_probs: torch.Tensor) -> torch.Tensor:
+    # Exact probability that two distinct concepts emit the exact same full word
+    # Unnormalized sum makes even a single colliding pair expensive while prefixes pay 0
+    n, s_len, _ = raw_probs.shape
+    same_word = torch.ones((n, n), device=raw_probs.device, dtype=raw_probs.dtype)
+    for s in range(s_len):
+        p_s = raw_probs[:, s, :]
+        same_word = same_word * (p_s @ p_s.t())
+    eye = torch.eye(n, device=raw_probs.device, dtype=raw_probs.dtype)
+    return (same_word * (1.0 - eye)).sum()
+
+
 def category_prefix_loss(
     first_syl_probs: torch.Tensor, cat_ids: torch.Tensor
 ) -> torch.Tensor:
-    # Encourage concepts in the same grammatical category to share 1st syllable,
-    # and different categories to pick distinct 1st syllables (emergent POS prefixes)
-    p0 = F.normalize(first_syl_probs[:, 1:], dim=-1, eps=1e-6)  # Exclude silent 0
-    sim = p0 @ p0.t()  # [N, N]
-    same = (cat_ids.unsqueeze(1) == cat_ids.unsqueeze(0)).float()
+    # Balance loss per category so small classes (Sector=4) align as tightly as Entity=8
+    p0 = F.normalize(first_syl_probs[:, 1:], dim=-1, eps=1e-6)
+    sim = p0 @ p0.t()
     eye = torch.eye(cat_ids.size(0), device=cat_ids.device)
-    same_off = same * (1.0 - eye)
-    diff = (1.0 - same)
+    same = (cat_ids.unsqueeze(1) == cat_ids.unsqueeze(0)).float()
+    diff = 1.0 - same
 
-    loss_same = ((1.0 - sim) * same_off).sum() / same_off.sum().clamp(min=1.0)
+    cat_losses = []
+    for c in cat_ids.unique():
+        c_mask = (cat_ids == c).float()
+        c_pairs = (c_mask.unsqueeze(1) * c_mask.unsqueeze(0)) * (1.0 - eye)
+        if c_pairs.sum() > 0:
+            cat_losses.append(((1.0 - sim) * c_pairs).sum() / c_pairs.sum())
+    loss_same = (
+        torch.stack(cat_losses).mean()
+        if cat_losses
+        else torch.zeros((), device=cat_ids.device)
+    )
     loss_diff = (sim * diff).sum() / diff.sum().clamp(min=1.0)
     return loss_same + 2.0 * loss_diff
 
@@ -138,7 +158,13 @@ def interact_readable(
         pref_loss = category_prefix_loss(all_p[:, 0, :], cat_ids)
         len_loss = zipf_length_loss(all_p, zipf_p) if frac > 0.30 else torch.zeros((), device=device)
 
-        loss = task_loss + cfg.prefix_coef * pref_loss + cfg.zipf_len_coef * len_loss
+        coll_loss = word_collision_loss(all_p)
+        loss = (
+            task_loss
+            + cfg.prefix_coef * pref_loss
+            + cfg.zipf_len_coef * len_loss
+            + cfg.collision_coef * coll_loss
+        )
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(params, 1.0)

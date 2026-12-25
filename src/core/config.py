@@ -185,7 +185,7 @@ class MorphologyConfig:
             ["red", "amber", "green", "blue", "white", "gold"],
             ["none", "broken", "jammed", "hot", "locked", "leaking", "offline"],
             ["repair", "cool", "unlock", "purge", "scan", "reboot"],
-            ["any", "nw", "ne", "sw", "se"],
+            ["any", "northwest", "northeast", "southwest", "southeast"],
         ]
     )
 
@@ -226,13 +226,14 @@ class ReadableConfig:
     num_generations: int = 6
     imitation_steps: int = 150
     interact_steps: int = 900
-    prefix_coef: float = 0.60
+    prefix_coef: float = 0.85
     zipf_len_coef: float = 0.25
+    collision_coef: float = 4.0
 
     # Stage 2: 2D Grounded Execution PPO
     exec_num_envs: int = 512
     exec_max_steps: int = 22
-    exec_updates: int = 180
+    exec_updates: int = 260
     exec_lr: float = 4e-4
 
     ckpt_path: str = "bin/alpha_readable.bin"
@@ -247,7 +248,7 @@ class ReadableConfig:
             ["green", "red", "amber", "blue", "white", "gold"],
             ["none", "broken", "hot", "locked", "jammed", "leaking", "offline"],
             ["scan", "repair", "cool", "unlock", "purge", "reboot"],
-            ["any", "nw", "ne", "sw", "se"],
+            ["any", "northwest", "northeast", "southwest", "southeast"],
         ]
     )
     # Natural human-friendly word order: Signal Entity Condition Action Sector
