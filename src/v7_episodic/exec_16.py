@@ -9,7 +9,7 @@ from src.core.config import EpisodicConfig
 from src.v7_episodic.env_16 import StationGrid16
 from src.v7_episodic.listener import StoryListener
 
-EXEC16_VEC_DIM = 24 + 4 + 8 + 3 + 4 + 4 * (2 + 8 + 6 + 6 + 4 + 5)  # 167
+EXEC16_VEC_DIM = 24 + 4 + 8 + 4 + 3 + 4 + 4 * (2 + 8 + 6 + 6 + 4 + 5)  # 171
 
 
 class Executor16(nn.Module):
@@ -18,7 +18,7 @@ class Executor16(nn.Module):
         self.conv = nn.Sequential(
             nn.Conv2d(5, 16, kernel_size=3, padding=1),
             nn.GELU(),
-            nn.Conv2d(16, 24, kernel_size=3, padding=0),  # 5x5 -> 3x3
+            nn.Conv2d(16, 24, kernel_size=3, padding=0),
             nn.GELU(),
             nn.Flatten(),
         )
@@ -70,6 +70,9 @@ def train_executor_16(
     device: torch.device,
 ) -> Executor16:
     env = StationGrid16(cfg, listener, word_to_id, device)
+    env.curriculum_same_prob = 0.5
+    env.reset_all()
+
     executor = Executor16(cfg.exec_hidden_dim).to(device)
     opt = torch.optim.AdamW(executor.parameters(), lr=cfg.exec_lr)
 
@@ -81,13 +84,24 @@ def train_executor_16(
         f"\nStage 2: 16x16 Multi-Room Station PPO "
         f"({B} parallel envs on {device}, max_steps={T})\n"
     )
-    print(f"{'Update':<10} | {'Success':<8} | {'RedHit':<7} | {'WrongObj':<8} | {'FPS':<6} | {'Time'}")
-    print("-" * 64)
+    print(f"{'Update':<10} | {'Success':<8} | {'RedHit':<7} | {'WrongObj':<8} | {'Curr':<6} | {'FPS':<6} | {'Time'}")
+    print("-" * 73)
 
     t0 = time.time()
     r_succ = r_red = r_wrong = r_eps = 0
 
     for update in range(1, cfg.exec_updates + 1):
+        frac = (update - 1) / max(1, cfg.exec_updates - 1)
+        ent_coef = 0.025 + (0.005 - 0.025) * frac
+
+        # Smoothly phase out same-room curriculum by 35% of training
+        if frac < 0.25:
+            env.curriculum_same_prob = 0.5
+        elif frac < 0.45:
+            env.curriculum_same_prob = 0.5 * (1.0 - (frac - 0.25) / 0.20)
+        else:
+            env.curriculum_same_prob = 0.0
+
         buf_rg = torch.zeros((T, B, 5, 5, 5), device=device)
         buf_rv = torch.zeros((T, B, EXEC16_VEC_DIM), device=device)
         buf_cv = torch.zeros((T, B, EXEC16_VEC_DIM + 4), device=device)
@@ -142,7 +156,7 @@ def train_executor_16(
         flat_ret = returns.reshape(T * B)
 
         executor.train()
-        for _ in range(4):
+        for _ in range(3):
             perm = torch.randperm(T * B, device=device)
             for start in range(0, T * B, mb_size):
                 mb = perm[start : start + mb_size]
@@ -155,7 +169,7 @@ def train_executor_16(
                 loss = (
                     torch.maximum(pg1, pg2).mean()
                     + 0.5 * ((vals_new - flat_ret[mb]) ** 2).mean()
-                    - 0.01 * ent.mean()
+                    - ent_coef * ent.mean()
                 )
                 opt.zero_grad()
                 loss.backward()
@@ -169,7 +183,8 @@ def train_executor_16(
                 f"{f'{update}/{cfg.exec_updates}':<10} | "
                 f"{100.0*r_succ/max(1, r_eps):6.1f}%  | "
                 f"{100.0*r_red/max(1, r_eps):5.1f}%  | "
-                f"{100.0*r_wrong/max(1, r_eps):6.1f}%  | {fps:6d} | {el:5.1f}s"
+                f"{100.0*r_wrong/max(1, r_eps):6.1f}%  | "
+                f"{env.curriculum_same_prob:5.2f}  | {fps:6d} | {el:5.1f}s"
             )
             r_succ = r_red = r_wrong = r_eps = 0
 

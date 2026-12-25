@@ -8,7 +8,6 @@ from src.v7_episodic.listener import StoryListener
 from src.v7_episodic.story_engine import (
     CONDITIONS,
     ENTITIES,
-    SECTORS,
     SIGNALS,
     render_stories_to_ids,
     sample_incidents,
@@ -48,7 +47,9 @@ class StationGrid16:
         self.word_to_id = word_to_id
         self.device = device
         self.B = num_envs if num_envs is not None else cfg.exec_num_envs
-        self.G = cfg.grid_size  # 16
+        self.G = cfg.grid_size
+        # 0.0 during evaluation (always spawn in a non-target room); raised in early PPO
+        self.curriculum_same_prob: float = 0.0
 
         self.fwd_vecs = torch.tensor(
             [[-1, 0], [0, 1], [1, 0], [0, -1]], dtype=torch.long, device=device
@@ -56,12 +57,10 @@ class StationGrid16:
         self.right_vecs = torch.tensor(
             [[0, 1], [1, 0], [0, -1], [-1, 0]], dtype=torch.long, device=device
         )
-        # 4 ring airlocks across divider walls row=8, col=8
         self.gate_coords = torch.tensor(
             [[4, 8], [12, 8], [8, 4], [8, 12]], dtype=torch.long, device=device
         )
 
-        # Safe spawn cells strictly inside each room (avoiding center pillar coords)
         self.room_cells = [
             torch.tensor([[y, x] for y in range(2, 7) for x in range(2, 7) if (y, x) != (4, 4)], device=device),
             torch.tensor([[y, x] for y in range(2, 7) for x in range(10, 14) if (y, x) != (4, 11)], device=device),
@@ -72,7 +71,7 @@ class StationGrid16:
         self.walls = torch.zeros((self.B, self.G, self.G), dtype=torch.bool, device=device)
         self.gate_phase = torch.zeros((self.B, 4), dtype=torch.long, device=device)
         self.obj_pos = torch.zeros((self.B, 4, 2), dtype=torch.long, device=device)
-        self.obj_attrs = torch.zeros((self.B, 4, 4), dtype=torch.long, device=device)  # ent, sig, cond, sec
+        self.obj_attrs = torch.zeros((self.B, 4, 4), dtype=torch.long, device=device)
         self.obj_perm = torch.zeros((self.B, 4), dtype=torch.long, device=device)
         self.target_slot_oh = torch.zeros((self.B, 4), device=device)
         self.decoded_probs = torch.zeros((self.B, 24), device=device)
@@ -92,7 +91,6 @@ class StationGrid16:
 
     @staticmethod
     def phase_to_light(phase: torch.Tensor) -> torch.Tensor:
-        # 12-step cycle: 0..4 Green(0), 5..6 Amber(1), 7..11 Red(2)
         return torch.where(
             phase < 5,
             torch.zeros_like(phase),
@@ -120,7 +118,7 @@ class StationGrid16:
         passable = ~blocked
         dist = torch.full((K, self.G, self.G), 99.0, device=self.device)
         dist[b_k, self.obj_pos[idx, 0, 0], self.obj_pos[idx, 0, 1]] = 0.0
-        for _ in range(32):
+        for _ in range(26):
             up = F.pad(dist[:, :-1, :], (0, 0, 1, 0), value=99.0)
             down = F.pad(dist[:, 1:, :], (0, 0, 0, 1), value=99.0)
             left = F.pad(dist[:, :, :-1], (1, 0, 0, 0), value=99.0)
@@ -144,7 +142,6 @@ class StationGrid16:
         for gi in range(4):
             w[:, self.gate_coords[gi, 0], self.gate_coords[gi, 1]] = False
 
-        # Optional room pillars (keep all gates & corridors wide open)
         pillars = [(4, 4), (4, 11), (11, 4), (11, 11)]
         for py, px in pillars:
             has_p = torch.rand((K,), device=self.device) < 0.5
@@ -155,16 +152,13 @@ class StationGrid16:
         self.listener.eval()
         dec_p = self.listener.decode_rescue_probs(s_ids)
 
-        # Assign target (Obj 0) to its narrated sector; other 3 rooms get distractors
         tgt_sec = inc["tgt_sec"]
         opos = torch.zeros((K, 4, 2), dtype=torch.long, device=self.device)
         oattrs = torch.zeros((K, 4, 4), dtype=torch.long, device=self.device)
 
         for r in range(4):
             cells = self.room_cells[r]
-            n_c = cells.size(0)
-            pick = cells[torch.randint(0, n_c, (K,), device=self.device)]
-            # Slot mapping: obj 0 goes into tgt_sec; distractors take remaining rooms
+            pick = cells[torch.randint(0, cells.size(0), (K,), device=self.device)]
             room_slot = torch.where(
                 tgt_sec == r,
                 torch.zeros_like(tgt_sec),
@@ -185,24 +179,32 @@ class StationGrid16:
             same = (oattrs[:, oi, 0] == oattrs[:, 0, 0]) & (oattrs[:, oi, 1] == oattrs[:, 0, 1])
             oattrs[same, oi, 0] = (oattrs[same, 0, 0] + oi) % len(ENTITIES)
 
-        # Spawn agent in a random non-target room (so crossing gates is always tested!)
-        a_room = (tgt_sec + torch.randint(1, 4, (K,), device=self.device)) % 4
+        # Curriculum: spawn in target room with probability curriculum_same_prob during early PPO
+        spawn_same = torch.rand((K,), device=self.device) < self.curriculum_same_prob
+        other_room = (tgt_sec + torch.randint(1, 4, (K,), device=self.device)) % 4
+        a_room = torch.where(spawn_same, tgt_sec, other_room)
+
         apos = torch.zeros((K, 2), dtype=torch.long, device=self.device)
         for r in range(4):
             rm = a_room == r
             if rm.any():
                 cells = self.room_cells[r]
+                n_c = cells.size(0)
                 rn = int(rm.sum().item())
-                pick = cells[torch.randint(0, cells.size(0), (rn,), device=self.device)]
-                # Avoid spawning directly on top of the distractor in that room
-                same_pos = (pick[:, 0] == opos[rm, 1, 0]) & (pick[:, 1] == opos[rm, 1, 1])
-                for oi in (2, 3):
-                    same_pos = same_pos | ((pick[:, 0] == opos[rm, oi, 0]) & (pick[:, 1] == opos[rm, oi, 1]))
-                if same_pos.any():
-                    pick[same_pos] = cells[0]
+                c_idx = torch.randint(0, n_c, (rn,), device=self.device)
+                pick = cells[c_idx]
+                for _ in range(4):
+                    clash = torch.zeros((rn,), dtype=torch.bool, device=self.device)
+                    for oi in range(4):
+                        clash = clash | (
+                            (pick[:, 0] == opos[rm, oi, 0]) & (pick[:, 1] == opos[rm, oi, 1])
+                        )
+                    if not clash.any():
+                        break
+                    c_idx = torch.where(clash, (c_idx + 1) % n_c, c_idx)
+                    pick = cells[c_idx]
                 apos[rm] = pick
 
-        # Opposite phase for N/S vs W/E ensures 4-room ring is always safely passable
         p0 = torch.randint(0, 12, (K,), device=self.device)
         p_perp = (p0 + 6) % 12
         gphase = torch.stack([p0, p0, p_perp, p_perp], dim=-1)
@@ -242,7 +244,6 @@ class StationGrid16:
         )
 
     def _extract_local_grid(self) -> torch.Tensor:
-        # 5 channels: 0=wall, 1=gate, 2=open_light, 3=red_light, 4=any_obj
         world = torch.zeros((self.B, 5, self.G, self.G), device=self.device)
         world[:, 0] = self.walls.float()
         b_idx = torch.arange(self.B, device=self.device)
@@ -295,6 +296,9 @@ class StationGrid16:
             front_g = front_g + (is_fg & (lights[:, gi] != 2)).float()
             front_r = front_r + (is_fg & (lights[:, gi] == 2)).float()
 
+        # Station traffic dashboard: which of the 4 airlocks are currently Red (no target leak)
+        gate_is_red = (lights == 2).float()
+
         shuf_pos = self.obj_pos[b_idx.unsqueeze(-1), self.obj_perm]
         shuf_attrs = self.obj_attrs[b_idx.unsqueeze(-1), self.obj_perm]
 
@@ -346,6 +350,7 @@ class StationGrid16:
                 self.decoded_probs,
                 agent_sec_oh,
                 *rel_gates,
+                gate_is_red,
                 torch.stack([front_wall, front_g, front_r], dim=-1),
                 front_objs,
                 *obj_feats,
@@ -400,16 +405,17 @@ class StationGrid16:
         shaping = torch.where(
             hit_red | hit_wrong | (self.prev_dist > 50.0) | (curr_dist > 50.0),
             torch.zeros_like(curr_dist),
-            0.20 * (self.prev_dist - curr_dist),
+            0.30 * (self.prev_dist - curr_dist),
         )
 
+        # Rebalanced penalties so hiding in a corner until timeout (-1.44) is worse than exploring (-0.6)
         reward = (
-            -0.015
+            -0.03
             - 0.05 * hit_wall.float()
             + shaping
-            + 3.0 * reached_target.float()
-            - 1.5 * hit_red.float()
-            - 1.5 * hit_wrong.float()
+            + 4.0 * reached_target.float()
+            - 0.6 * hit_red.float()
+            - 0.6 * hit_wrong.float()
         )
         info = {
             "reached_target": reached_target,

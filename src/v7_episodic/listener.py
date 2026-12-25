@@ -56,7 +56,9 @@ class StoryListener(nn.Module):
             batch_first=True,
             norm_first=True,
         )
-        self.encoder = nn.TransformerEncoder(enc_layer, num_layers=2)
+        self.encoder = nn.TransformerEncoder(
+            enc_layer, num_layers=2, enable_nested_tensor=False
+        )
         self.norm = nn.LayerNorm(hidden_dim)
         self.heads = nn.ModuleDict(
             {name: nn.Linear(hidden_dim, dim) for name, dim in HEAD_SPECS}
