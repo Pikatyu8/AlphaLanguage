@@ -18,6 +18,11 @@ checkpoints/
 bin/*.bin
 bin/*.pt
 data/
+venv_release/
+build/
+dist/
+*.spec
+*.zip
 *.pt
 *.ckpt
 

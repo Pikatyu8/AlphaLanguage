@@ -41,6 +41,7 @@ from src.v5_readable.train_readable import train_readable_language
 from src.v6_wiki.cli_wiki import run_wiki_mode
 from src.v7_episodic.replay_16 import run_episodic_mode
 from src.v8_trainer.trainer import run_trainer_mode
+from src.v8_trainer.trainer_2k import run_trainer2k_mode
 from src.v9_lexicon2k.cli_2k import run_lex2k_mode
 
 
@@ -208,8 +209,8 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
-        default="lex2k",
+        choices=["trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
+        default="trainer2k",
         help="Experiment mode",
     )
     parser.add_argument(
@@ -232,7 +233,9 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "lex2k":
+    if args.mode == "trainer2k":
+        run_trainer2k_mode()
+    elif args.mode == "lex2k":
         run_lex2k_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "trainer":
         run_trainer_mode()
