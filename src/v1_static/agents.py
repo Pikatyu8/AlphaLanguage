@@ -4,8 +4,8 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from src.config import Config
-from src.world import encode_concepts
+from src.core.config import Config
+from src.v1_static.world import encode_concepts
 
 
 class Sender(nn.Module):

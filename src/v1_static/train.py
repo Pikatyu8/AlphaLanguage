@@ -1,8 +1,8 @@
 import torch
 import torch.nn.functional as F
 
-from src.agents import Receiver, Sender
-from src.config import Config
+from src.v1_static.agents import Receiver, Sender
+from src.core.config import Config
 
 
 def interact_train(

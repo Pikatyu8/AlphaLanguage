@@ -5,7 +5,7 @@ from typing import Dict, List, Tuple
 
 import torch
 
-from src.config import Config
+from src.core.config import Config
 
 
 def levenshtein(a: List[int], b: List[int]) -> int:

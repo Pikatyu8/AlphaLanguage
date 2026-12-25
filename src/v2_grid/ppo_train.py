@@ -3,9 +3,9 @@ from typing import Tuple
 
 import torch
 
-from src.agents_2d import CentralCritic2D, Receiver2D, Sender2D
-from src.config import World2DConfig
-from src.env_2d import GridWorld2D
+from src.v2_grid.agents_2d import CentralCritic2D, Receiver2D, Sender2D
+from src.core.config import World2DConfig
+from src.v2_grid.env_2d import GridWorld2D
 
 
 def active_marginal_entropy(probs: torch.Tensor) -> torch.Tensor:
