@@ -18,8 +18,3 @@ pip install torch --index-url https://download.pytorch.org/whl/cu135
 ```powershell
 python main.py
 ```
-
-#### `src/__init__.py`
-```python
-"""AlphaLanguage core package."""
-```
