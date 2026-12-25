@@ -13,23 +13,21 @@ from src.v4_morphology.world_morph import flatten_sentence_tokens
 def anti_duplicate_smooth_loss(
     raw_probs: torch.Tensor, w_act: torch.Tensor
 ) -> torch.Tensor:
-    # Smooth probability hinge loss prevents word collapse while allowing shared prefixes
     B, W, S, P = raw_probs.shape
     p_sig = raw_probs[:, :, :, 1:].reshape(B, W, S * (P - 1))
     p_norm = F.normalize(p_sig, dim=-1, eps=1e-6)
     sim = torch.bmm(p_norm, p_norm.transpose(1, 2))
     eye = torch.eye(W, device=raw_probs.device).unsqueeze(0)
     pair_mask = (w_act.unsqueeze(2) * w_act.unsqueeze(1)) * (1.0 - eye)
-    return (F.relu(sim - 0.70) * pair_mask).sum() / pair_mask.sum().clamp(min=1.0)
+    return (F.relu(sim - 0.80) * pair_mask).sum() / pair_mask.sum().clamp(min=1.0)
 
 
-def phoneme_balance_entropy(raw_probs: torch.Tensor, w_act: torch.Tensor) -> torch.Tensor:
-    # Maximize marginal entropy across active phonemes 1..P-1 (prevents 'i i i i i' collapse)
-    p_act = raw_probs[:, :, :, 1:]
-    p_norm = p_act / (p_act.sum(dim=-1, keepdim=True) + 1e-8)
-    w = w_act.unsqueeze(-1).unsqueeze(-1)
-    p_bar = (p_norm * w).sum(dim=(0, 1, 2)) / (w.sum() * raw_probs.size(2) + 1e-8)
-    return -(p_bar * (p_bar + 1e-8).log()).sum()
+def positional_syl_cost(raw_probs: torch.Tensor, w_act: torch.Tensor) -> torch.Tensor:
+    # Gently packs syllables toward left slots (s=0,1,...) and shortens simple words
+    S = raw_probs.size(2)
+    weights = torch.arange(S, device=raw_probs.device, dtype=raw_probs.dtype).view(1, 1, S)
+    p_sounded = 1.0 - raw_probs[:, :, :, 0]
+    return (p_sounded * weights * w_act.unsqueeze(-1)).sum(dim=(1, 2)).mean()
 
 
 @torch.no_grad()
@@ -84,23 +82,23 @@ def interact_morph(
     cfg: MorphologyConfig,
     tau_start: float,
     tau_end: float,
-    bal_coef: float = 0.5,
     log_every: int = 0,
 ):
     params = list(sender.parameters()) + list(receiver.parameters())
-    opt = torch.optim.AdamW(params, lr=3e-3)
+    opt = torch.optim.AdamW(params, lr=1.5e-3)
     sender.train()
     receiver.train()
     n = train_x.size(0)
     num_attrs = len(cfg.attr_dims)
 
+    compress_on = False
     for step in range(1, steps + 1):
         idx = torch.randint(0, n, (cfg.batch_size,), device=train_x.device)
         bx = train_x[idx]
         frac = (step - 1) / max(1, steps - 1)
         tau = tau_start + (tau_end - tau_start) * frac
 
-        w_oh, _, w_act, syl_cnt, opt_w, raw_probs = sender.forward_with_probs(
+        w_oh, _, w_act, _, opt_w, raw_probs = sender.forward_with_probs(
             bx, tau=tau, eval_mode=False
         )
         logits_list, _ = receiver(w_oh, w_act)
@@ -109,28 +107,28 @@ def interact_morph(
             [F.cross_entropy(logits_list[k], bx[:, k]) for k in range(num_attrs)]
         ).sum()
 
+        # Thermostat: compress only once batch accuracy is genuinely high
+        with torch.no_grad():
+            preds = torch.stack([lg.argmax(dim=-1) for lg in logits_list], dim=1)
+            b_attr_acc = (preds == bx).float().mean().item()
+            if b_attr_acc >= 0.85:
+                compress_on = True
+            elif b_attr_acc < 0.78:
+                compress_on = False
+
         dup_loss = anti_duplicate_smooth_loss(raw_probs, w_act)
-        bal_ent = phoneme_balance_entropy(raw_probs, w_act)
-        cond_ent = -(raw_probs * (raw_probs + 1e-8).log()).sum(dim=-1).mean()
-        ent_coef = 0.05 * max(0.0, 1.0 - frac / 0.40)
+        loss = task_loss + 0.05 * dup_loss
 
-        loss = (
-            task_loss
-            + cfg.rep_penalty * dup_loss
-            - bal_coef * bal_ent
-            - ent_coef * cond_ent
-        )
-
-        if frac > 0.50:
+        if compress_on:
             loss = (
                 loss
-                + cfg.syl_penalty * syl_cnt.mean()
+                + 0.002 * positional_syl_cost(raw_probs, w_act)
                 + cfg.word_penalty * opt_w.mean()
             )
 
         opt.zero_grad()
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(params, 2.0)
+        torch.nn.utils.clip_grad_norm_(params, 1.0)
         opt.step()
 
         if log_every > 0 and step % log_every == 0:
@@ -165,8 +163,8 @@ def imitate_morph(
     with torch.no_grad():
         t_oh, t_idx, t_act, _, _ = teacher(sub_x, eval_mode=True)
 
-    opt_s = torch.optim.AdamW(student_s.parameters(), lr=3e-3)
-    opt_r = torch.optim.AdamW(student_r.parameters(), lr=3e-3)
+    opt_s = torch.optim.AdamW(student_s.parameters(), lr=2e-3)
+    opt_r = torch.optim.AdamW(student_r.parameters(), lr=2e-3)
 
     for _ in range(steps):
         idx = torch.randint(0, sub_n, (imit_bs,), device=train_x.device)
@@ -211,9 +209,8 @@ def train_morph_language(
         train_x,
         cfg.bootstrap_steps,
         cfg,
-        tau_start=1.5,
+        tau_start=1.0,
         tau_end=0.5,
-        bal_coef=0.6,
         log_every=700,
     )
 
@@ -238,9 +235,8 @@ def train_morph_language(
             train_x,
             cfg.interact_steps,
             cfg,
-            tau_start=0.9,
-            tau_end=0.45,
-            bal_coef=0.25,
+            tau_start=0.8,
+            tau_end=0.4,
         )
 
         tr = evaluate_morph(sender, receiver, train_x, cfg)

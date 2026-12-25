@@ -40,7 +40,7 @@ def word_to_text(syls: List[int], cfg: MorphologyConfig) -> str:
     out = []
     for s in syls:
         if s == 0:
-            break
+            continue
         out.append(cfg.phonemes[s])
     return "".join(out)
 
@@ -69,6 +69,6 @@ def flatten_sentence_tokens(
             flat.append(sep_id)
         for s in w_syls:
             if s == 0:
-                break
+                continue
             flat.append(s)
     return flat

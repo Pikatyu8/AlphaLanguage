@@ -166,7 +166,7 @@ class MorphologyConfig:
     interact_steps: int = 1500
     syl_penalty: float = 0.0005
     word_penalty: float = 0.005
-    rep_penalty: float = 0.80
+    rep_penalty: float = 0.30
 
     # Stage 2: 2D Grounded Execution PPO
     exec_num_envs: int = 512
