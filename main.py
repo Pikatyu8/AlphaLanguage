@@ -38,6 +38,7 @@ from src.v5_readable.replay_readable import (
     save_readable_checkpoint,
 )
 from src.v5_readable.train_readable import train_readable_language
+from src.v6_wiki.cli_wiki import run_wiki_mode
 
 
 def set_seed(seed: int):
@@ -204,9 +205,15 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["readable", "morph", "traffic", "2d", "v1"],
-        default="readable",
+        choices=["wiki", "readable", "morph", "traffic", "2d", "v1"],
+        default="wiki",
         help="Experiment mode",
+    )
+    parser.add_argument(
+        "--wiki-action",
+        choices=["inspect", "init", "train"],
+        default="inspect",
+        help="Wiki action when --mode wiki: 'init', 'train', or 'inspect'",
     )
     parser.add_argument(
         "--eval-only",
@@ -222,7 +229,9 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "readable":
+    if args.mode == "wiki":
+        run_wiki_mode(device, args.wiki_action)
+    elif args.mode == "readable":
         run_readable(device, args.eval_only, args.ckpt)
     elif args.mode == "morph":
         run_morph(device, args.eval_only, args.ckpt)

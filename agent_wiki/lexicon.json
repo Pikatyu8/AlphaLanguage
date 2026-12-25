@@ -1,0 +1,418 @@
+{
+  "version": 1,
+  "phonemes": [
+    "",
+    "a",
+    "e",
+    "i",
+    "o",
+    "u",
+    "ka",
+    "ma",
+    "na",
+    "ri",
+    "se",
+    "ta",
+    "lo"
+  ],
+  "max_syl": 3,
+  "syntax_order": [
+    "Signal",
+    "Entity",
+    "Condition",
+    "Action",
+    "Sector"
+  ],
+  "entries": [
+    {
+      "category": "Entity",
+      "meaning": "drone",
+      "word": "ou",
+      "syls": [
+        4,
+        5,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Entity",
+      "meaning": "valve",
+      "word": "au",
+      "syls": [
+        1,
+        5,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Entity",
+      "meaning": "gate",
+      "word": "sea",
+      "syls": [
+        10,
+        1,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Entity",
+      "meaning": "sensor",
+      "word": "aka",
+      "syls": [
+        1,
+        6,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Entity",
+      "meaning": "beacon",
+      "word": "ase",
+      "syls": [
+        1,
+        10,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Entity",
+      "meaning": "core",
+      "word": "a",
+      "syls": [
+        1,
+        0,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Entity",
+      "meaning": "tank",
+      "word": "ua",
+      "syls": [
+        5,
+        1,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Entity",
+      "meaning": "relay",
+      "word": "ao",
+      "syls": [
+        1,
+        4,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Signal",
+      "meaning": "green",
+      "word": "kalo",
+      "syls": [
+        6,
+        12,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Signal",
+      "meaning": "red",
+      "word": "ka",
+      "syls": [
+        6,
+        0,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Signal",
+      "meaning": "amber",
+      "word": "kamalo",
+      "syls": [
+        6,
+        7,
+        12
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Signal",
+      "meaning": "blue",
+      "word": "kae",
+      "syls": [
+        6,
+        2,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Signal",
+      "meaning": "white",
+      "word": "kao",
+      "syls": [
+        6,
+        4,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Signal",
+      "meaning": "gold",
+      "word": "kari",
+      "syls": [
+        6,
+        9,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Condition",
+      "meaning": "broken",
+      "word": "ie",
+      "syls": [
+        3,
+        2,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Condition",
+      "meaning": "hot",
+      "word": "iu",
+      "syls": [
+        3,
+        5,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Condition",
+      "meaning": "locked",
+      "word": "mari",
+      "syls": [
+        7,
+        9,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Condition",
+      "meaning": "jammed",
+      "word": "ina",
+      "syls": [
+        3,
+        8,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Condition",
+      "meaning": "leaking",
+      "word": "io",
+      "syls": [
+        3,
+        4,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Condition",
+      "meaning": "offline",
+      "word": "ise",
+      "syls": [
+        3,
+        10,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Action",
+      "meaning": "scan",
+      "word": "riu",
+      "syls": [
+        9,
+        5,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Action",
+      "meaning": "repair",
+      "word": "mae",
+      "syls": [
+        7,
+        2,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Action",
+      "meaning": "cool",
+      "word": "rie",
+      "syls": [
+        9,
+        2,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Action",
+      "meaning": "unlock",
+      "word": "rina",
+      "syls": [
+        9,
+        8,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Action",
+      "meaning": "purge",
+      "word": "rise",
+      "syls": [
+        9,
+        10,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Action",
+      "meaning": "reboot",
+      "word": "ria",
+      "syls": [
+        9,
+        1,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Sector",
+      "meaning": "northwest",
+      "word": "eu",
+      "syls": [
+        2,
+        5,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Sector",
+      "meaning": "northeast",
+      "word": "elo",
+      "syls": [
+        2,
+        12,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Sector",
+      "meaning": "southwest",
+      "word": "ese",
+      "syls": [
+        2,
+        10,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    },
+    {
+      "category": "Sector",
+      "meaning": "southeast",
+      "word": "eri",
+      "syls": [
+        2,
+        9,
+        0
+      ],
+      "status": "candidate",
+      "source": "emergent",
+      "notes": ""
+    }
+  ]
+}
