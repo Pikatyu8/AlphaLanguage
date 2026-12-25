@@ -79,11 +79,8 @@ def compute_posdis(
     concepts_list: List[List[int]], msgs_list: List[List[int]], cfg: Config
 ) -> float:
     scores = []
-    for p in range(cfg.max_len):
-        toks_p = [m[p] if p < len(m) else 0 for m in msgs_list]
-        eos_frac = sum(t == 0 for t in toks_p) / len(toks_p)
-        if eos_frac > 0.5:
-            continue
+    for p in range(cfg.msg_len):
+        toks_p = [m[p] for m in msgs_list]
         mis = []
         hx = 0.0
         for k in range(cfg.num_attrs):
@@ -101,30 +98,23 @@ def compute_posdis(
 def evaluate(sender, receiver, data_x: torch.Tensor, cfg: Config) -> Dict[str, float]:
     sender.eval()
     receiver.eval()
-    msg_onehot, msg_toks, lengths = sender(data_x, eval_mode=True)
+    msg_onehot, msg_toks = sender(data_x, eval_mode=True)
     logits_list = receiver(msg_onehot)
     preds = torch.stack([lg.argmax(dim=-1) for lg in logits_list], dim=1)
 
     exact_acc = (preds == data_x).all(dim=1).float().mean().item()
     attr_acc = (preds == data_x).float().mean().item()
-    avg_len = (lengths - 1.0).clamp(min=1.0).mean().item()
 
     concepts_list = data_x.cpu().tolist()
-    msgs_list = []
-    for row in msg_toks.cpu().tolist():
-        trimmed = []
-        for t in row:
-            if t == 0:
-                break
-            trimmed.append(t)
-        msgs_list.append(trimmed)
+    msgs_list = msg_toks.cpu().tolist()
+    vocab_used = len({t for m in msgs_list for t in m})
 
     topsim = compute_topsim(concepts_list, msgs_list)
     posdis = compute_posdis(concepts_list, msgs_list, cfg)
     return {
         "exact_acc": exact_acc,
         "attr_acc": attr_acc,
-        "avg_len": avg_len,
+        "vocab_used": float(vocab_used),
         "topsim": topsim,
         "posdis": posdis,
     }

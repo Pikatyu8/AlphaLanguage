@@ -32,20 +32,22 @@ def main():
     )
     print(
         f"{'Generation':<11} | {'Train Acc':<9} | {'Unseen Acc':<10} | {'Attr Acc':<8} | "
-        f"{'Len':<5} | {'TopSim':<7} | {'PosDis':<7} | {'Time'}"
+        f"{'Vocab':<5} | {'TopSim':<7} | {'PosDis':<7} | {'Time'}"
     )
     print("-" * 86)
 
     t0 = time.time()
     sender = Sender(cfg).to(device)
     receiver = Receiver(cfg).to(device)
-    interact_train(sender, receiver, train_x, cfg.bootstrap_steps, cfg)
+    interact_train(
+        sender, receiver, train_x, cfg.bootstrap_steps, cfg, tau_start=1.2, tau_end=0.5
+    )
 
     tr = evaluate(sender, receiver, train_x, cfg)
     te = evaluate(sender, receiver, test_x, cfg)
     print(
         f"{'Gen 0 (raw)':<11} | {tr['exact_acc']*100:8.1f}% | {te['exact_acc']*100:9.1f}% | "
-        f"{te['attr_acc']*100:7.1f}% | {te['avg_len']:5.2f} | {te['topsim']:7.3f} | "
+        f"{te['attr_acc']*100:7.1f}% | {int(te['vocab_used']):5d} | {te['topsim']:7.3f} | "
         f"{te['posdis']:7.3f} | {time.time()-t0:4.1f}s"
     )
 
@@ -56,13 +58,15 @@ def main():
         receiver = Receiver(cfg).to(device)
 
         imitate_teacher(teacher, sender, receiver, train_x, cfg.imitation_steps, cfg)
-        interact_train(sender, receiver, train_x, cfg.interact_steps, cfg)
+        interact_train(
+            sender, receiver, train_x, cfg.interact_steps, cfg, tau_start=0.8, tau_end=0.4
+        )
 
         tr = evaluate(sender, receiver, train_x, cfg)
         te = evaluate(sender, receiver, test_x, cfg)
         print(
             f"{f'Gen {gen}':<11} | {tr['exact_acc']*100:8.1f}% | {te['exact_acc']*100:9.1f}% | "
-            f"{te['attr_acc']*100:7.1f}% | {te['avg_len']:5.2f} | {te['topsim']:7.3f} | "
+            f"{te['attr_acc']*100:7.1f}% | {int(te['vocab_used']):5d} | {te['topsim']:7.3f} | "
             f"{te['posdis']:7.3f} | {time.time()-tg:4.1f}s"
         )
 
@@ -71,7 +75,7 @@ def main():
     print("\nSample translations on UNSEEN combinations:")
     with torch.no_grad():
         sample_x = test_x[:8]
-        _, sample_toks, _ = sender(sample_x, eval_mode=True)
+        _, sample_toks = sender(sample_x, eval_mode=True)
         for c, t in zip(sample_x.cpu().tolist(), sample_toks.cpu().tolist()):
             print(f"  {tokens_to_phonetic(t, cfg):18s}  ==  {concept_to_str(c, cfg)}")
 
