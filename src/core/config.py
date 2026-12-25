@@ -140,3 +140,62 @@ class TrafficWorldConfig:
     def __post_init__(self):
         assert len(self.syllables_s2r) == self.vocab_s2r
         assert len(self.syllables_r2s) == self.vocab_r2s
+
+
+@dataclass
+class MorphologyConfig:
+    seed: int = 42
+    phonemes: List[str] = field(
+        default_factory=lambda: ["<EOW>", "a", "i", "u", "ka", "ta", "ma"]
+    )
+    max_syl: int = 4
+    min_words: int = 3
+    max_words: int = 5
+    hidden_dim: int = 128
+    batch_size: int = 256
+
+    # Mission dataset size (out of 10,080 unique missions)
+    train_size: int = 3000
+    test_size: int = 1000
+
+    # Stage 1: Iterated Learning schedule
+    bootstrap_steps: int = 2500
+    num_generations: int = 10
+    imitation_steps: int = 80
+    imitation_subset: float = 0.30
+    interact_steps: int = 1200
+    syl_penalty: float = 0.002
+    word_penalty: float = 0.008
+
+    # Stage 2: 2D Grounded Execution PPO
+    exec_num_envs: int = 512
+    exec_max_steps: int = 22
+    exec_updates: int = 160
+    exec_lr: float = 4e-4
+
+    ckpt_path: str = "bin/alpha_morph.bin"
+
+    attr_names: List[str] = field(
+        default_factory=lambda: ["Entity", "Signal", "Condition", "Action", "Sector"]
+    )
+    attr_values: List[List[str]] = field(
+        default_factory=lambda: [
+            ["drone", "valve", "beacon", "core", "gate", "sensor", "relay", "tank"],
+            ["red", "amber", "green", "blue", "white", "gold"],
+            ["none", "broken", "jammed", "hot", "locked", "leaking", "offline"],
+            ["repair", "cool", "unlock", "purge", "scan", "reboot"],
+            ["any", "nw", "ne", "sw", "se"],
+        ]
+    )
+
+    @property
+    def num_phonemes(self) -> int:
+        return len(self.phonemes)
+
+    @property
+    def attr_dims(self) -> List[int]:
+        return [len(v) for v in self.attr_values]
+
+    @property
+    def total_input_dim(self) -> int:
+        return sum(self.attr_dims)
