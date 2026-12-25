@@ -12,9 +12,9 @@ python -m venv venv
 ```
 3. Install PyTorch matching your CUDA version (example for CUDA 13.5):
 ```powershell
-pip install torch --index-url https://download.pytorch.org/whl/cu135
+pip install torch --index-url https://pytorch.org
 ```
-4. Run the baseline experiment:
+4. Run the default mode (`trainer2k`):
 ```powershell
 python main.py
 ```
@@ -24,34 +24,48 @@ python main.py
 If you are using the pre-built release (`AlphaLanguage-win64.zip`), extract the archive and run `AlphaLanguage.exe` from the terminal (PowerShell or CMD). Ensure that the `agent_wiki` and `bin` folders remain in the same directory as the `.exe` file.
 
 ### Basic Launch
-Run the default trainer mode (`v8`):
+Run the default mode (`trainer2k`):
 ```powershell
 .\AlphaLanguage.exe
 ```
 
 ### Available Modes (`--mode`)
-You can select a specific simulation or training mode using the `--mode` flag:
+Select a specific simulation, trainer, or research experiment using `--mode`:
 
 ```powershell
-# Interactive & Visual Modes
-.\AlphaLanguage.exe --mode 2d
+# Interactive Trainers & 2D World
+.\AlphaLanguage.exe --mode trainer2k   # Default
 .\AlphaLanguage.exe --mode trainer
-.\AlphaLanguage.exe --mode trainer2k
+.\AlphaLanguage.exe --mode 2d
 
-# Training & Evaluation Experiments
-.\AlphaLanguage.exe --mode lex2k
-.\AlphaLanguage.exe --mode episodic
-.\AlphaLanguage.exe --mode readable
-.\AlphaLanguage.exe --mode morph
+# Research Experiments
+.\AlphaLanguage.exe --mode v1
 .\AlphaLanguage.exe --mode traffic
+.\AlphaLanguage.exe --mode morph
+.\AlphaLanguage.exe --mode readable
+.\AlphaLanguage.exe --mode episodic
+.\AlphaLanguage.exe --mode lex2k
 
-# Wiki Management
+# Agent Wiki Management
 .\AlphaLanguage.exe --mode wiki
 ```
 
-### Additional Flags
-For experiment modes (`lex2k`, `episodic`, `readable`, `morph`, `traffic`), you can run evaluation on a saved checkpoint:
+### Evaluation & Checkpoints (`--eval-only`, `--ckpt`)
+For modes that support checkpoints (`lex2k`, `episodic`, `readable`, `morph`, `traffic`), you can skip training and launch the inspector directly using `--eval-only` (loads the default checkpoint from `bin/` or a custom path via `--ckpt`):
+
 ```powershell
-.\AlphaLanguage.exe --mode episodic --eval_only --ckpt path\(\to\checkpoint.\)pt
+# Load default checkpoint from bin/
+.\AlphaLanguage.exe --mode episodic --eval-only
+
+# Load a custom checkpoint file
+.\AlphaLanguage.exe --mode morph --eval-only --ckpt bin\custom_model.pt
 ```
-*(Note: Replace `--eval_only` or `--wiki_action` with the exact flag names defined in your `argparse` configuration if hyphenated, e.g., `--eval-only`).*
+
+### Wiki Actions (`--wiki-action`)
+When running in `wiki` mode, specify an action (`inspect` by default, `init`, or `train`):
+
+```powershell
+.\AlphaLanguage.exe --mode wiki --wiki-action inspect
+.\AlphaLanguage.exe --mode wiki --wiki-action init
+.\AlphaLanguage.exe --mode wiki --wiki-action train
+```
