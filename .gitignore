@@ -17,6 +17,7 @@ runs/
 checkpoints/
 bin/*.bin
 bin/*.pt
+data/
 *.pt
 *.ckpt
 

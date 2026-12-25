@@ -1,0 +1,1 @@
+"""2,000+ word Zipf lexicon from CEFR-J + Google Books frequencies and syllable Transformer."""
