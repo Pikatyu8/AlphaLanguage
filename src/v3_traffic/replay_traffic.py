@@ -3,10 +3,10 @@ from typing import Dict, List
 
 import torch
 
-from src.agents_traffic import TrafficReceiver, TrafficSender
-from src.config import TrafficWorldConfig
-from src.env_traffic import TrafficGridWorld
-from src.metrics import mutual_info
+from src.v3_traffic.agents_traffic import TrafficReceiver, TrafficSender
+from src.core.config import TrafficWorldConfig
+from src.v3_traffic.env_traffic import TrafficGridWorld
+from src.core.metrics import mutual_info
 
 ACTION_NAMES = ["Turn Left", "Forward", "Turn Right", "Wait"]
 LIGHT_NAMES = ["Green", "Amber", "Red"]

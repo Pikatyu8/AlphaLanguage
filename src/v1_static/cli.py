@@ -3,10 +3,10 @@ from collections import Counter, defaultdict
 
 import torch
 
-from src.agents import Receiver, Sender
-from src.config import Config
-from src.metrics import mutual_info
-from src.world import concept_to_str, tokens_to_phonetic
+from src.v1_static.agents import Receiver, Sender
+from src.core.config import Config
+from src.core.metrics import mutual_info
+from src.v1_static.world import concept_to_str, tokens_to_phonetic
 
 
 @torch.no_grad()

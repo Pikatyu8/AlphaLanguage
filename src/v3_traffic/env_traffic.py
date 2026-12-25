@@ -3,7 +3,7 @@ from typing import Dict, Tuple
 import torch
 import torch.nn.functional as F
 
-from src.config import TrafficWorldConfig
+from src.core.config import TrafficWorldConfig
 
 
 class TrafficGridWorld:

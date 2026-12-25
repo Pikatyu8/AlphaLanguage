@@ -3,7 +3,7 @@ from typing import Dict, Tuple
 import torch
 import torch.nn.functional as F
 
-from src.config import World2DConfig
+from src.core.config import World2DConfig
 
 
 class GridWorld2D:

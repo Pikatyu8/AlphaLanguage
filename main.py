@@ -5,16 +5,16 @@ import time
 
 import torch
 
-from src.agents import Receiver, Sender
-from src.cli import analyze_language, interactive_session
-from src.config import Config, TrafficWorldConfig, World2DConfig
-from src.metrics import evaluate
-from src.ppo_traffic import load_traffic_checkpoint, train_traffic_world
-from src.ppo_train import train_2d_world
-from src.replay_2d import replay_session
-from src.replay_traffic import replay_traffic_session
-from src.train import imitate_teacher, interact_train
-from src.world import build_dataset, concept_to_str, tokens_to_phonetic
+from src.v1_static.agents import Receiver, Sender
+from src.v1_static.cli import analyze_language, interactive_session
+from src.core.config import Config, TrafficWorldConfig, World2DConfig
+from src.core.metrics import evaluate
+from src.v3_traffic.ppo_traffic import load_traffic_checkpoint, train_traffic_world
+from src.v2_grid.ppo_train import train_2d_world
+from src.v2_grid.replay_2d import replay_session
+from src.v3_traffic.replay_traffic import replay_traffic_session
+from src.v1_static.train import imitate_teacher, interact_train
+from src.v1_static.world import build_dataset, concept_to_str, tokens_to_phonetic
 
 
 def set_seed(seed: int):

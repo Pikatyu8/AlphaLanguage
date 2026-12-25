@@ -5,7 +5,7 @@ from typing import List, Tuple
 import torch
 import torch.nn.functional as F
 
-from src.config import Config
+from src.core.config import Config
 
 
 def build_dataset(

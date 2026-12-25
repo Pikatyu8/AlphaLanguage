@@ -4,10 +4,10 @@ from typing import Tuple
 
 import torch
 
-from src.agents_traffic import TrafficCritic, TrafficReceiver, TrafficSender
-from src.config import TrafficWorldConfig
-from src.env_traffic import TrafficGridWorld
-from src.ppo_train import active_marginal_entropy
+from src.v3_traffic.agents_traffic import TrafficCritic, TrafficReceiver, TrafficSender
+from src.core.config import TrafficWorldConfig
+from src.v3_traffic.env_traffic import TrafficGridWorld
+from src.v2_grid.ppo_train import active_marginal_entropy
 
 
 def save_traffic_checkpoint(

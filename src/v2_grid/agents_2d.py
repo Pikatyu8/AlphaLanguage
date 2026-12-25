@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from torch.distributions import Categorical
 
-from src.config import World2DConfig
+from src.core.config import World2DConfig
 
 
 class Sender2D(nn.Module):

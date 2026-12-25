@@ -3,10 +3,10 @@ from typing import Dict, List
 
 import torch
 
-from src.agents_2d import Receiver2D, Sender2D
-from src.config import World2DConfig
-from src.env_2d import GridWorld2D
-from src.metrics import mutual_info
+from src.v2_grid.agents_2d import Receiver2D, Sender2D
+from src.core.config import World2DConfig
+from src.v2_grid.env_2d import GridWorld2D
+from src.core.metrics import mutual_info
 
 ACTION_NAMES = ["Turn Left", "Forward", "Turn Right"]
 COLOR_NAMES = ["Red", "Blue", "Green"]

@@ -4,7 +4,7 @@ import torch
 import torch.nn as nn
 from torch.distributions import Categorical
 
-from src.config import TrafficWorldConfig
+from src.core.config import TrafficWorldConfig
 
 
 class TrafficSender(nn.Module):
