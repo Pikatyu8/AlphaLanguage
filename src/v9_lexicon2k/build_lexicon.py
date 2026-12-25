@@ -23,7 +23,12 @@ POS_PRIORITY: Dict[str, int] = {
 }
 
 LEVEL_ORDER: Dict[str, int] = {"A1": 1, "A2": 2, "B1": 3, "B2": 4, "C1": 5, "C2": 6}
-SKIP_WORDS = {"a", "an", "the", "ok", "okay", "tv", "cd", "dvd", "mr", "mrs", "ms", "dr"}
+SKIP_WORDS = {
+    "a", "an", "the", "ok", "okay", "tv", "cd", "dvd", "mr", "mrs", "ms", "dr",
+    # Strip English irregular inflections and duplicates of reserved 'u' grammar markers
+    "am", "is", "are", "was", "were", "been", "being",
+    "has", "had", "does", "did", "done", "not",
+}
 
 # Keep station concepts in the 2k lexicon at their REAL English frequency rank
 DOMAIN_CONCEPTS: List[Tuple[str, str]] = [
