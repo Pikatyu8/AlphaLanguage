@@ -218,14 +218,41 @@ class MissionGrid2D:
         shuf_attrs = self.obj_attrs[b_idx.unsqueeze(-1), self.obj_perm]
 
         dims = self.cfg.attr_dims
+        o0 = dims[0]
+        o1 = o0 + dims[1]
+        o2 = o1 + dims[2]
+        o3 = o2 + dims[3]
+        dec_ent = self.decoded_probs[:, :o0]
+        dec_sig = self.decoded_probs[:, o0:o1]
+        dec_cond = self.decoded_probs[:, o1:o2]
+        dec_sec = self.decoded_probs[:, o3:]
+
         obj_feats = []
         for oi in range(3):
             ent_oh = F.one_hot(shuf_attrs[:, oi, 0], dims[0]).float()
             sig_oh = F.one_hot(shuf_attrs[:, oi, 1], dims[1]).float()
             cond_oh = F.one_hot(shuf_attrs[:, oi, 2], dims[2]).float()
             sec_oh = F.one_hot(shuf_attrs[:, oi, 4], dims[4]).float()
+            # Explicit match scores between MorphReceiver's decoded language and visible object
+            m_ent = (dec_ent * ent_oh).sum(dim=-1, keepdim=True)
+            m_sig = (dec_sig * sig_oh).sum(dim=-1, keepdim=True)
+            m_cond = (dec_cond * cond_oh).sum(dim=-1, keepdim=True) + dec_cond[:, 0:1]
+            m_sec = (dec_sec * sec_oh).sum(dim=-1, keepdim=True) + dec_sec[:, 0:1]
             obj_feats.append(
-                torch.cat([self._rel_ego_coords(shuf_pos[:, oi]), ent_oh, sig_oh, cond_oh, sec_oh], dim=-1)
+                torch.cat(
+                    [
+                        self._rel_ego_coords(shuf_pos[:, oi]),
+                        ent_oh,
+                        sig_oh,
+                        cond_oh,
+                        sec_oh,
+                        m_ent,
+                        m_sig,
+                        m_cond,
+                        m_sec,
+                    ],
+                    dim=-1,
+                )
             )
 
         obs = torch.cat(
@@ -359,7 +386,7 @@ class Executor2D(nn.Module):
 
 def compute_exec_obs_dim(cfg: MorphologyConfig) -> int:
     d = cfg.attr_dims
-    per_obj = 2 + d[0] + d[1] + d[2] + d[4]
+    per_obj = 2 + d[0] + d[1] + d[2] + d[4] + 4
     return cfg.total_input_dim + 4 + 3 + 3 * per_obj
 
 
