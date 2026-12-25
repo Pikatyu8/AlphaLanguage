@@ -289,3 +289,28 @@ class EpisodicConfig:
     exec_lr: float = 3.5e-4
 
     ckpt_path: str = "bin/alpha_episodic.bin"
+
+
+@dataclass
+class Lexicon2KConfig:
+    seed: int = 42
+    cefr_csv: str = "data/words_cefr/datasets/word_list_cefr.csv"
+    freq_csv: str = "data/words_cefr/datasets/valid_words_sorted_by_frequency.csv"
+    target_vocab_size: int = 2200
+    max_syl: int = 3
+    allowed_levels: List[str] = field(default_factory=lambda: ["A1", "A2", "B1"])
+
+    wiki_json: str = "agent_wiki/lexicon_2k.json"
+    wiki_md: str = "agent_wiki/DICTIONARY_2K.md"
+    ckpt_path: str = "bin/alpha_lex2k.bin"
+
+    # MorphemeTransformer training (real syllable-level GPU workload)
+    train_sentences: int = 40000
+    eval_sentences: int = 2000
+    max_seq_len: int = 40
+    d_model: int = 192
+    nhead: int = 6
+    num_layers: int = 3
+    epochs: int = 16
+    batch_size: int = 256
+    lr: float = 1e-3
