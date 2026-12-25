@@ -63,24 +63,23 @@ class TrafficReceiver(nn.Module):
         super().__init__()
         self.cfg = cfg
         self.conv = nn.Sequential(
-            nn.Conv2d(8, 16, kernel_size=3, padding=1),
+            nn.Conv2d(8, 16, kernel_size=3, padding=1),   # 5x5 -> 5x5
             nn.GELU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),  # 11x11 -> 6x6
-            nn.GELU(),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),  # 6x6 -> 3x3
+            nn.Conv2d(16, 24, kernel_size=3, padding=0),  # 5x5 -> 3x3
             nn.GELU(),
             nn.Flatten(),
-            nn.Linear(32 * 3 * 3, 96),
+        )
+        self.vis_proj = nn.Sequential(
+            nn.Linear(24 * 3 * 3 + 18, 96),
+            nn.LayerNorm(96),
             nn.GELU(),
         )
-        # Step 1: Query head (speaks to Sender based on visual scene + memory)
         self.query_head = nn.Linear(96 + cfg.hidden_dim, cfg.vocab_r2s)
 
-        # Step 2: Reply processing + GRU memory + Physical action (Left, Fwd, Right, Wait)
         self.s2r_emb = nn.Embedding(cfg.vocab_s2r, 32)
         self.pos_emb = nn.Embedding(cfg.msg_len_s2r, 32)
         self.r2s_emb = nn.Embedding(cfg.vocab_r2s, 16)
-        self.act_emb = nn.Embedding(5, 16)  # 0..3 actions, 4=start
+        self.act_emb = nn.Embedding(5, 16)
         self.register_buffer("pos_ids", torch.arange(cfg.msg_len_s2r, dtype=torch.long))
 
         in_dim = 96 + cfg.msg_len_s2r * 32 + 16 + 16
@@ -88,8 +87,8 @@ class TrafficReceiver(nn.Module):
         self.norm = nn.LayerNorm(cfg.hidden_dim)
         self.act_head = nn.Linear(cfg.hidden_dim, 4)
 
-    def encode_vision(self, r_grid: torch.Tensor) -> torch.Tensor:
-        return self.conv(r_grid)
+    def encode_vision(self, r_grid: torch.Tensor, r_vec: torch.Tensor) -> torch.Tensor:
+        return self.vis_proj(torch.cat([self.conv(r_grid), r_vec], dim=-1))
 
     def query(
         self,
@@ -142,18 +141,18 @@ class TrafficCritic(nn.Module):
         self.conv = nn.Sequential(
             nn.Conv2d(8, 16, kernel_size=3, padding=1),
             nn.GELU(),
-            nn.Conv2d(16, 32, kernel_size=3, stride=2, padding=1),
-            nn.GELU(),
-            nn.Conv2d(32, 32, kernel_size=3, stride=2, padding=1),
+            nn.Conv2d(16, 24, kernel_size=3, padding=0),
             nn.GELU(),
             nn.Flatten(),
         )
         self.head = nn.Sequential(
-            nn.Linear(32 * 3 * 3 + 10, cfg.hidden_dim),
+            nn.Linear(24 * 3 * 3 + 18 + 10, cfg.hidden_dim),
             nn.LayerNorm(cfg.hidden_dim),
             nn.GELU(),
             nn.Linear(cfg.hidden_dim, 1),
         )
 
-    def forward(self, r_grid: torch.Tensor, s_vec: torch.Tensor) -> torch.Tensor:
-        return self.head(torch.cat([self.conv(r_grid), s_vec], dim=-1)).squeeze(-1)
+    def forward(
+        self, r_grid: torch.Tensor, r_vec: torch.Tensor, s_vec: torch.Tensor
+    ) -> torch.Tensor:
+        return self.head(torch.cat([self.conv(r_grid), r_vec, s_vec], dim=-1)).squeeze(-1)

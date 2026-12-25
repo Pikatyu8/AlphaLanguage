@@ -101,22 +101,25 @@ class TrafficWorldConfig:
     hidden_dim: int = 128
 
     # PPO hyperparameters
-    total_updates: int = 450
+    total_updates: int = 350
     ppo_epochs: int = 4
     num_minibatches: int = 4
-    lr: float = 3e-4
+    lr: float = 4e-4
     gamma: float = 0.98
     gae_lambda: float = 0.95
     clip_eps: float = 0.2
     vf_coef: float = 0.5
-    ent_coef_start: float = 0.025
-    ent_coef_end: float = 0.005
+    ent_coef_s_start: float = 0.012
+    ent_coef_s_end: float = 0.002
+    ent_coef_r_start: float = 0.025
+    ent_coef_r_end: float = 0.004
 
-    # Anti-synonym, sparse speech & self-reliance dropout
-    warmup_frac: float = 0.25
-    speech_cost_max: float = 0.012
-    synonym_coef_max: float = 0.03
-    channel_dropout: float = 0.10
+    # Performance-gated compression & self-reliance dropout
+    compress_success_gate: float = 0.75
+    compress_disable_gate: float = 0.70
+    speech_cost_max: float = 0.005
+    synonym_coef_max: float = 0.025
+    channel_dropout: float = 0.15
 
     ckpt_path: str = "bin/alpha_traffic.bin"
 

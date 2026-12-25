@@ -3,10 +3,10 @@ from typing import Dict, List
 
 import torch
 
-from src.v3_traffic.agents_traffic import TrafficReceiver, TrafficSender
 from src.core.config import TrafficWorldConfig
-from src.v3_traffic.env_traffic import TrafficGridWorld
 from src.core.metrics import mutual_info
+from src.v3_traffic.agents_traffic import TrafficReceiver, TrafficSender
+from src.v3_traffic.env_traffic import TrafficGridWorld
 
 ACTION_NAMES = ["Turn Left", "Forward", "Turn Right", "Wait"]
 LIGHT_NAMES = ["Green", "Amber", "Red"]
@@ -26,7 +26,6 @@ def _format_r2s(tok: int, cfg: TrafficWorldConfig) -> str:
 def run_solo_light_test(
     receiver: TrafficReceiver, cfg: TrafficWorldConfig, device: torch.device, n: int = 200
 ):
-    # Place Receiver directly in front of Gate 1 with Sender MUTED (0, 0)
     receiver.eval()
     env = TrafficGridWorld(cfg, device, num_envs=n)
     env.agent_dir.fill_(0)  # Facing North toward row 3
@@ -37,12 +36,12 @@ def run_solo_light_test(
     env.gate_phase[:half, 0] = 1     # Green
     env.gate_phase[half:, 0] = 7     # Red
 
-    _, rg = env.get_observations()
+    _, rg, rv = env.get_observations()
     h = torch.zeros((n, cfg.hidden_dim), device=device)
     prev_act = torch.full((n,), 4, dtype=torch.long, device=device)
     silent_s2r = torch.zeros((n, cfg.msg_len_s2r), dtype=torch.long, device=device)
 
-    vis = receiver.encode_vision(rg)
+    vis = receiver.encode_vision(rg, rv)
     q_tok, _, _, _ = receiver.query(vis, h, eval_mode=True)
     acts, _, _, _ = receiver.act(vis, silent_s2r, q_tok, prev_act, h, eval_mode=True)
 
@@ -75,8 +74,8 @@ def collect_traffic_episodes(
     for _ in range(cfg.max_steps * 2):
         if len(finished) >= num_envs:
             break
-        sv, rg = env.get_observations()
-        vis = receiver.encode_vision(rg)
+        sv, rg, rv = env.get_observations()
+        vis = receiver.encode_vision(rg, rv)
         tok_r2s, _, _, _ = receiver.query(vis, h_r, eval_mode=True)
         tok_s2r, _, _, _ = sender(sv, tok_r2s, eval_mode=True)
         acts, _, _, h_next = receiver.act(vis, tok_s2r, tok_r2s, prev_act, h_r, eval_mode=True)
@@ -156,7 +155,6 @@ def analyze_traffic_language(
     run_solo_light_test(receiver, cfg, device)
     print("=" * 78)
 
-    # Sender -> Receiver lexicon
     s_axes = {
         "TargetStation": ([st["target"] for st in all_steps], ["Station 1", "Station 2"]),
         "Gate1Light": ([st["lights"][0] for st in all_steps], ["G1:Green", "G1:Amber", "G1:Red"]),
@@ -202,7 +200,6 @@ def analyze_traffic_language(
                 f"(confidence: {100.0*top_c/len(vlist):5.1f}%, count={len(vlist)})"
             )
 
-    # Receiver -> Sender lexicon
     r_axes = {
         "NearGate": ([st["near_gate"] for st in all_steps], ["Far", "NearGate"]),
         "Action": ([st["act"] for st in all_steps], ACTION_NAMES),
