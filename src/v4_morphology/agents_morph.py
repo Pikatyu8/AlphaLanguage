@@ -17,6 +17,7 @@ class MorphSender(nn.Module):
         self.cfg = cfg
         H = cfg.hidden_dim
         P = cfg.num_phonemes
+        W = cfg.max_words
 
         self.encoder = nn.Sequential(
             nn.Linear(cfg.total_input_dim, H),
@@ -25,104 +26,117 @@ class MorphSender(nn.Module):
             nn.Linear(H, H),
             nn.Tanh(),
         )
-        self.plan_pos = nn.Embedding(cfg.max_words, H)
-        self.plan_gru = nn.GRUCell(H, H)
+        self.plan_proj = nn.Linear(H, W * H)
+        self.plan_pos = nn.Embedding(W, H)
+        plan_layer = nn.TransformerEncoderLayer(
+            d_model=H,
+            nhead=4,
+            dim_feedforward=H * 2,
+            dropout=0.0,
+            activation="gelu",
+            batch_first=True,
+        )
+        self.plan_transformer = nn.TransformerEncoder(plan_layer, num_layers=1)
         self.stop_head = nn.Linear(H, 2)  # 0=STOP(<EOS>), 1=CONTINUE
 
         self.syl_emb = nn.Embedding(P, H)
         self.syl_pos = nn.Embedding(cfg.max_syl, H)
         self.word_gru = nn.GRUCell(H, H)
         self.syl_head = nn.Linear(H, P)
-        self.word_summary_emb = nn.Embedding(P, H)
-        self.sos_word = nn.Parameter(torch.zeros(1, H))
+        # Mild negative bias on <EOW> prevents premature 1-syllable collapse
+        with torch.no_grad():
+            self.syl_head.bias[0] = -1.5
         self.sos_syl = nn.Parameter(torch.zeros(1, H))
 
-        self.register_buffer("plan_ids", torch.arange(cfg.max_words, dtype=torch.long))
+        self.register_buffer("plan_ids", torch.arange(W, dtype=torch.long))
         self.register_buffer("syl_ids", torch.arange(cfg.max_syl, dtype=torch.long))
 
-    def forward(
+    def _plan_words(self, x_idx: torch.Tensor) -> torch.Tensor:
+        B = x_idx.size(0)
+        W = self.cfg.max_words
+        H = self.cfg.hidden_dim
+        m_enc = self.encoder(encode_missions(x_idx, self.cfg))
+        p_in = self.plan_proj(m_enc).view(B, W, H) + self.plan_pos(self.plan_ids).unsqueeze(0)
+        return self.plan_transformer(p_in)
+
+    def forward_with_probs(
         self, x_idx: torch.Tensor, tau: float = 1.0, eval_mode: bool = False
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+    ) -> Tuple[
+        torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor
+    ]:
         B = x_idx.size(0)
         dev = x_idx.device
         P = self.cfg.num_phonemes
         W = self.cfg.max_words
         S = self.cfg.max_syl
+        H = self.cfg.hidden_dim
 
-        m_enc = self.encoder(encode_missions(x_idx, self.cfg))
-        h_plan = m_enc
-        prev_word_vec = self.sos_word.expand(B, -1)
+        plan_vecs = self._plan_words(x_idx)
 
-        sent_alive = torch.ones(B, 1, device=dev)
-        eow_onehot = F.one_hot(torch.zeros(B, dtype=torch.long, device=dev), P).float()
-        eow_word = eow_onehot.unsqueeze(1).expand(-1, S, -1)
-
-        all_words_oh = []
-        all_words_idx = []
-        all_active = []
-        syl_count = torch.zeros(B, device=dev)
+        sent_alive_list = [torch.ones(B, 1, device=dev) for _ in range(self.cfg.min_words)]
+        alive = torch.ones(B, 1, device=dev)
         opt_word_count = torch.zeros(B, device=dev)
+        for w in range(self.cfg.min_words, W):
+            stop_logits = self.stop_head(plan_vecs[:, w, :])
+            if eval_mode:
+                cont_oh = F.one_hot(stop_logits.argmax(dim=-1), 2).float()
+            else:
+                cont_oh = F.gumbel_softmax(stop_logits, tau=tau, hard=True, dim=-1)
+            alive = alive * cont_oh[:, 1:2]
+            sent_alive_list.append(alive)
+            opt_word_count = opt_word_count + alive.squeeze(-1)
+        sent_alive = torch.stack(sent_alive_list, dim=1)  # [B, W, 1]
 
-        for w in range(W):
-            pos_w = self.plan_pos(self.plan_ids[w]).unsqueeze(0)
-            h_plan = self.plan_gru(prev_word_vec + pos_w + m_enc, h_plan)
+        h_syl = plan_vecs.reshape(B * W, H)
+        inp_s = self.sos_syl.expand(B * W, -1)
+        syl_alive = torch.ones(B * W, 1, device=dev)
+        eow_oh = F.one_hot(torch.zeros(B * W, dtype=torch.long, device=dev), P).float()
+        w_oh_list = []
+        w_prob_list = []
 
-            if w >= self.cfg.min_words:
-                stop_logits = self.stop_head(h_plan)
-                if eval_mode:
-                    cont_oh = F.one_hot(stop_logits.argmax(dim=-1), 2).float()
-                else:
-                    cont_oh = F.gumbel_softmax(stop_logits, tau=tau, hard=True, dim=-1)
-                sent_alive = sent_alive * cont_oh[:, 1:2]
-                opt_word_count = opt_word_count + sent_alive.squeeze(-1)
+        for s in range(S):
+            pos_s = self.syl_pos(self.syl_ids[s]).unsqueeze(0)
+            h_syl = self.word_gru(inp_s + pos_s, h_syl)
+            logits_s = self.syl_head(h_syl)
+            if s == 0:
+                logits_s = logits_s.clone()
+                logits_s[:, 0] = -1e9
 
-            # Generate 1..4 syllables for word w
-            h_syl = h_plan
-            inp_s = self.sos_syl.expand(B, -1)
-            syl_alive = torch.ones(B, 1, device=dev)
-            w_oh_list = []
-            w_idx_list = []
+            w_prob_list.append(F.softmax(logits_s, dim=-1))
 
-            for s in range(S):
-                pos_s = self.syl_pos(self.syl_ids[s]).unsqueeze(0)
-                h_syl = self.word_gru(inp_s + pos_s, h_syl)
-                logits_s = self.syl_head(h_syl)
-                if s == 0:
-                    logits_s = logits_s.clone()
-                    logits_s[:, 0] = -1e9  # Word cannot be empty
+            if eval_mode:
+                tok_s = F.one_hot(logits_s.argmax(dim=-1), P).float()
+            else:
+                tok_s = F.gumbel_softmax(logits_s, tau=tau, hard=True, dim=-1)
 
-                if eval_mode:
-                    tok_s = F.one_hot(logits_s.argmax(dim=-1), P).float()
-                else:
-                    tok_s = F.gumbel_softmax(logits_s, tau=tau, hard=True, dim=-1)
+            out_s = syl_alive * tok_s + (1.0 - syl_alive) * eow_oh
+            syl_alive = syl_alive * (1.0 - tok_s[:, 0:1])
 
-                out_s = syl_alive * tok_s + (1.0 - syl_alive) * eow_onehot
-                syl_count = syl_count + (sent_alive * syl_alive).squeeze(-1)
-                syl_alive = syl_alive * (1.0 - tok_s[:, 0:1])
+            inp_s = out_s @ self.syl_emb.weight
+            w_oh_list.append(out_s)
 
-                inp_s = out_s @ self.syl_emb.weight
-                w_oh_list.append(out_s)
-                w_idx_list.append(out_s.argmax(dim=-1))
-
-            raw_word_oh = torch.stack(w_oh_list, dim=1)  # [B, S, P]
-            word_oh = sent_alive.unsqueeze(-1) * raw_word_oh + (1.0 - sent_alive.unsqueeze(-1)) * eow_word
-            word_idx = word_oh.argmax(dim=-1)
-
-            # Zero out <EOW> when summarizing word for next Planner step
-            active_syl_mask = 1.0 - word_oh[:, :, 0:1]
-            prev_word_vec = ((word_oh * active_syl_mask) @ self.word_summary_emb.weight).sum(dim=1)
-
-            all_words_oh.append(word_oh)
-            all_words_idx.append(word_idx)
-            all_active.append(sent_alive.squeeze(-1))
-
-        return (
-            torch.stack(all_words_oh, dim=1),      # [B, W, S, P]
-            torch.stack(all_words_idx, dim=1),     # [B, W, S]
-            torch.stack(all_active, dim=1),        # [B, W]
-            syl_count,
-            opt_word_count,
+        raw_words_oh = torch.stack(w_oh_list, dim=1).view(B, W, S, P)
+        raw_probs = torch.stack(w_prob_list, dim=1).view(B, W, S, P)
+        eow_word = eow_oh.view(B, W, 1, P).expand(-1, -1, S, -1)
+        words_oh = (
+            sent_alive.unsqueeze(-1) * raw_words_oh
+            + (1.0 - sent_alive.unsqueeze(-1)) * eow_word
         )
+        words_idx = words_oh.argmax(dim=-1)
+
+        # Count only sounded syllables (exclude <EOW> token 0)
+        sounded = (1.0 - words_oh[:, :, :, 0]) * sent_alive
+        syl_count = sounded.sum(dim=(1, 2))
+
+        return words_oh, words_idx, sent_alive.squeeze(-1), syl_count, opt_word_count, raw_probs
+
+    def forward(
+        self, x_idx: torch.Tensor, tau: float = 1.0, eval_mode: bool = False
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        words_oh, words_idx, sent_act, syl_count, opt_w, _ = self.forward_with_probs(
+            x_idx, tau=tau, eval_mode=eval_mode
+        )
+        return words_oh, words_idx, sent_act, syl_count, opt_w
 
     def imitation_loss(
         self,
@@ -131,53 +145,42 @@ class MorphSender(nn.Module):
         target_active: torch.Tensor,
     ) -> torch.Tensor:
         B = x_idx.size(0)
-        P = self.cfg.num_phonemes
         W = self.cfg.max_words
         S = self.cfg.max_syl
+        H = self.cfg.hidden_dim
 
-        m_enc = self.encoder(encode_missions(x_idx, self.cfg))
-        h_plan = m_enc
-        prev_word_vec = self.sos_word.expand(B, -1)
+        plan_vecs = self._plan_words(x_idx)
+
+        stop_losses = []
+        for w in range(self.cfg.min_words, W):
+            stop_logits = self.stop_head(plan_vecs[:, w, :])
+            stop_losses.append(F.cross_entropy(stop_logits, target_active[:, w].long()))
+
+        h_syl = plan_vecs.reshape(B * W, H)
+        inp_s = self.sos_syl.expand(B * W, -1)
+        tgt_flat = target_words.reshape(B * W, S)
+        mask_s = target_active.reshape(B * W).float()
 
         total_syl_ce = torch.zeros((), device=x_idx.device)
-        total_syl_weight = torch.zeros((), device=x_idx.device)
-        stop_losses = []
+        total_syl_w = torch.zeros((), device=x_idx.device)
 
-        for w in range(W):
-            pos_w = self.plan_pos(self.plan_ids[w]).unsqueeze(0)
-            h_plan = self.plan_gru(prev_word_vec + pos_w + m_enc, h_plan)
+        for s in range(S):
+            pos_s = self.syl_pos(self.syl_ids[s]).unsqueeze(0)
+            h_syl = self.word_gru(inp_s + pos_s, h_syl)
+            logits_s = self.syl_head(h_syl)
+            if s == 0:
+                logits_s = logits_s.clone()
+                logits_s[:, 0] = -1e9
 
-            w_act = target_active[:, w]
-            if w >= self.cfg.min_words:
-                stop_logits = self.stop_head(h_plan)
-                stop_losses.append(F.cross_entropy(stop_logits, w_act.long()))
+            tgt_s = tgt_flat[:, s]
+            ce = F.cross_entropy(logits_s, tgt_s, reduction="none")
+            total_syl_ce = total_syl_ce + (ce * mask_s).sum()
+            total_syl_w = total_syl_w + mask_s.sum()
 
-            h_syl = h_plan
-            inp_s = self.sos_syl.expand(B, -1)
-            mask_s = w_act.clone()
+            mask_s = mask_s * (tgt_s != 0).float()
+            inp_s = self.syl_emb(tgt_s)
 
-            for s in range(S):
-                pos_s = self.syl_pos(self.syl_ids[s]).unsqueeze(0)
-                h_syl = self.word_gru(inp_s + pos_s, h_syl)
-                logits_s = self.syl_head(h_syl)
-                if s == 0:
-                    logits_s = logits_s.clone()
-                    logits_s[:, 0] = -1e9
-
-                tgt_s = target_words[:, w, s]
-                ce = F.cross_entropy(logits_s, tgt_s, reduction="none")
-                total_syl_ce = total_syl_ce + (ce * mask_s).sum()
-                total_syl_weight = total_syl_weight + mask_s.sum()
-
-                mask_s = mask_s * (tgt_s != 0).float()
-                inp_s = self.syl_emb(tgt_s)
-
-            # Summary of teacher word for next Planner step
-            tgt_w = target_words[:, w, :]
-            non_eow = (tgt_w != 0).float().unsqueeze(-1)
-            prev_word_vec = (self.word_summary_emb(tgt_w) * non_eow).sum(dim=1) * w_act.unsqueeze(-1)
-
-        loss = total_syl_ce / total_syl_weight.clamp(min=1.0)
+        loss = total_syl_ce / total_syl_w.clamp(min=1.0)
         if stop_losses:
             loss = loss + torch.stack(stop_losses).mean()
         return loss
@@ -192,7 +195,6 @@ class MorphReceiver(nn.Module):
         H = cfg.hidden_dim
         P = cfg.num_phonemes
 
-        # Shared WordEncoder (NO word-position embeddings -> enforces context-free morphology!)
         self.syl_emb = nn.Embedding(P, H)
         self.syl_pos = nn.Embedding(cfg.max_syl, H)
         self.word_gru = nn.GRUCell(H, H)
@@ -203,12 +205,11 @@ class MorphReceiver(nn.Module):
             nn.GELU(),
         )
 
-        # Order-invariant SentenceIntegrator
         enc_layer = nn.TransformerEncoderLayer(
             d_model=H,
             nhead=4,
             dim_feedforward=H * 2,
-            dropout=0.1,
+            dropout=0.0,
             activation="gelu",
             batch_first=True,
         )

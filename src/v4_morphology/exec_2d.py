@@ -17,9 +17,11 @@ class MissionGrid2D:
     gate_pos: torch.Tensor
     gate_phase: torch.Tensor
     obj_pos: torch.Tensor
-    obj_attrs: torch.Tensor      # [B, 3, 5] -> Entity, Signal, Condition, Action(dummy), Sector
-    mission: torch.Tensor        # [B, 5] true mission
-    decoded_probs: torch.Tensor  # [B, total_input_dim] decoded by MorphReceiver
+    obj_attrs: torch.Tensor
+    obj_perm: torch.Tensor
+    target_slot_oh: torch.Tensor
+    mission: torch.Tensor
+    decoded_probs: torch.Tensor
     agent_pos: torch.Tensor
     agent_dir: torch.Tensor
     steps: torch.Tensor
@@ -53,6 +55,8 @@ class MissionGrid2D:
         self.gate_phase = torch.zeros((self.B, 2), dtype=torch.long, device=device)
         self.obj_pos = torch.zeros((self.B, 3, 2), dtype=torch.long, device=device)
         self.obj_attrs = torch.zeros((self.B, 3, 5), dtype=torch.long, device=device)
+        self.obj_perm = torch.zeros((self.B, 3), dtype=torch.long, device=device)
+        self.target_slot_oh = torch.zeros((self.B, 3), device=device)
         self.mission = torch.zeros((self.B, 5), dtype=torch.long, device=device)
         self.decoded_probs = torch.zeros((self.B, cfg.total_input_dim), device=device)
         self.agent_pos = torch.zeros((self.B, 2), dtype=torch.long, device=device)
@@ -65,7 +69,6 @@ class MissionGrid2D:
 
     @staticmethod
     def _pos_to_sector(y: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
-        # 1=nw, 2=ne, 3=sw, 4=se
         is_south = y > 3
         is_east = x > 3
         return 1 + is_south.long() * 2 + is_east.long()
@@ -90,7 +93,6 @@ class MissionGrid2D:
             is_red = lights[:, gi] == 2
             if is_red.any():
                 blocked[b_k[is_red], self.gate_pos[idx[is_red], gi, 0], self.gate_pos[idx[is_red], gi, 1]] = True
-        # Distractor objects (1 and 2) are blocked
         for oi in (1, 2):
             blocked[b_k, self.obj_pos[idx, oi, 0], self.obj_pos[idx, oi, 1]] = True
 
@@ -127,17 +129,15 @@ class MissionGrid2D:
         gpos[:, 0, 0], gpos[:, 0, 1] = 3, g1_col
         gpos[:, 1, 0], gpos[:, 1, 1] = 3, g2_col
 
-        # Candidate object cells in NW, NE, SW, SE (avoiding center col 3 on row 2/4)
         cand_cells = torch.tensor(
             [[1, 1], [1, 2], [1, 4], [1, 5], [5, 1], [5, 2], [5, 4], [5, 5]],
             dtype=torch.long,
             device=self.device,
         )
         perm = torch.rand((K, 8), device=self.device).argsort(dim=-1)
-        opos = cand_cells[perm[:, :3]]      # [K, 3, 2], 0=target, 1..2=distractors
-        apos = cand_cells[perm[:, 3]]       # Agent spawns in another corner
+        opos = cand_cells[perm[:, :3]]
+        apos = cand_cells[perm[:, 3]]
 
-        # Assign distinct attributes so target is uniquely identifiable
         dims = self.cfg.attr_dims
         oattrs = torch.zeros((K, 3, 5), dtype=torch.long, device=self.device)
         for oi in range(3):
@@ -146,12 +146,10 @@ class MissionGrid2D:
             oattrs[:, oi, 2] = torch.randint(1, dims[2], (K,), device=self.device)
             oattrs[:, oi, 4] = self._pos_to_sector(opos[:, oi, 0], opos[:, oi, 1])
 
-        # Ensure distractors differ from target on Entity or Signal
         for oi in (1, 2):
             same = (oattrs[:, oi, 0] == oattrs[:, 0, 0]) & (oattrs[:, oi, 1] == oattrs[:, 0, 1])
             oattrs[same, oi, 0] = (oattrs[same, 0, 0] + oi) % dims[0]
 
-        # Build mission from target (optionally omit Condition or Sector for variable length)
         mission = oattrs[:, 0].clone()
         mission[:, 3] = torch.randint(0, dims[3], (K,), device=self.device)
         omit_cond = torch.rand((K,), device=self.device) < 0.25
@@ -159,7 +157,6 @@ class MissionGrid2D:
         mission[omit_cond, 2] = 0
         mission[omit_sec, 4] = 0
 
-        # Decode mission through frozen MorphSender -> MorphReceiver!
         self.sender.eval()
         self.receiver.eval()
         w_oh, _, w_act, _, _ = self.sender(mission, eval_mode=True)
@@ -168,6 +165,11 @@ class MissionGrid2D:
 
         p1 = torch.randint(0, 10, (K,), device=self.device)
         p2 = (p1 + 5) % 10
+
+        # Shuffle object observation order so Executor cannot cheat by index 0
+        operm = torch.rand((K, 3), device=self.device).argsort(dim=-1)
+        self.obj_perm[idx] = operm
+        self.target_slot_oh[idx] = (operm == 0).float()
 
         self.walls[idx] = w
         self.gate_pos[idx] = gpos
@@ -198,7 +200,6 @@ class MissionGrid2D:
         )
 
     def get_obs(self) -> Tuple[torch.Tensor, torch.Tensor]:
-        # Receiver sees: decoded mission probs (32) + rel coords & attributes of 3 objects + gates + front sensor
         b_idx = torch.arange(self.B, device=self.device)
         lights = self.phase_to_light(self.gate_phase)
         fwd = self.fwd_vecs[self.agent_dir]
@@ -213,15 +214,18 @@ class MissionGrid2D:
             front_g = front_g + (is_fg & (lights[:, gi] != 2)).float()
             front_r = front_r + (is_fg & (lights[:, gi] == 2)).float()
 
+        shuf_pos = self.obj_pos[b_idx.unsqueeze(-1), self.obj_perm]
+        shuf_attrs = self.obj_attrs[b_idx.unsqueeze(-1), self.obj_perm]
+
         dims = self.cfg.attr_dims
         obj_feats = []
         for oi in range(3):
-            ent_oh = F.one_hot(self.obj_attrs[:, oi, 0], dims[0]).float()
-            sig_oh = F.one_hot(self.obj_attrs[:, oi, 1], dims[1]).float()
-            cond_oh = F.one_hot(self.obj_attrs[:, oi, 2], dims[2]).float()
-            sec_oh = F.one_hot(self.obj_attrs[:, oi, 4], dims[4]).float()
+            ent_oh = F.one_hot(shuf_attrs[:, oi, 0], dims[0]).float()
+            sig_oh = F.one_hot(shuf_attrs[:, oi, 1], dims[1]).float()
+            cond_oh = F.one_hot(shuf_attrs[:, oi, 2], dims[2]).float()
+            sec_oh = F.one_hot(shuf_attrs[:, oi, 4], dims[4]).float()
             obj_feats.append(
-                torch.cat([self._rel_ego_coords(self.obj_pos[:, oi]), ent_oh, sig_oh, cond_oh, sec_oh], dim=-1)
+                torch.cat([self._rel_ego_coords(shuf_pos[:, oi]), ent_oh, sig_oh, cond_oh, sec_oh], dim=-1)
             )
 
         obs = torch.cat(
@@ -234,11 +238,7 @@ class MissionGrid2D:
             ],
             dim=-1,
         )
-
-        # Critic also receives exact target index (one-hot 3)
-        tgt_oh = torch.zeros((self.B, 3), device=self.device)
-        tgt_oh[:, 0] = 1.0
-        critic_obs = torch.cat([obs, tgt_oh], dim=-1)
+        critic_obs = torch.cat([obs, self.target_slot_oh], dim=-1)
         return obs, critic_obs
 
     def step(self, actions: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, torch.Tensor]]:
@@ -358,7 +358,6 @@ class Executor2D(nn.Module):
 
 
 def compute_exec_obs_dim(cfg: MorphologyConfig) -> int:
-    # decoded_probs + 2 gates(4) + front(3) + 3 objects * (2 + Ent + Sig + Cond + Sec)
     d = cfg.attr_dims
     per_obj = 2 + d[0] + d[1] + d[2] + d[4]
     return cfg.total_input_dim + 4 + 3 + 3 * per_obj

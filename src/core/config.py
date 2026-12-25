@@ -146,7 +146,7 @@ class TrafficWorldConfig:
 class MorphologyConfig:
     seed: int = 42
     phonemes: List[str] = field(
-        default_factory=lambda: ["<EOW>", "a", "i", "u", "ka", "ta", "ma"]
+        default_factory=lambda: ["<EOW>", "a", "i", "u", "ka", "ta"]
     )
     max_syl: int = 4
     min_words: int = 3
@@ -159,18 +159,19 @@ class MorphologyConfig:
     test_size: int = 1000
 
     # Stage 1: Iterated Learning schedule
-    bootstrap_steps: int = 2500
+    bootstrap_steps: int = 3500
     num_generations: int = 10
-    imitation_steps: int = 80
+    imitation_steps: int = 100
     imitation_subset: float = 0.30
-    interact_steps: int = 1200
-    syl_penalty: float = 0.002
-    word_penalty: float = 0.008
+    interact_steps: int = 1500
+    syl_penalty: float = 0.0005
+    word_penalty: float = 0.005
+    rep_penalty: float = 0.80
 
     # Stage 2: 2D Grounded Execution PPO
     exec_num_envs: int = 512
     exec_max_steps: int = 22
-    exec_updates: int = 160
+    exec_updates: int = 220
     exec_lr: float = 4e-4
 
     ckpt_path: str = "bin/alpha_morph.bin"

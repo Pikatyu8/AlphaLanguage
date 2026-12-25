@@ -26,7 +26,8 @@ from src.v4_morphology.replay_morph import (
     replay_morph_session,
     save_morph_checkpoint,
 )
-from src.v4_morphology.train_morph import train_morph_language
+from src.v4_morphology.replay_morph import analyze_morph_lexicon
+from src.v4_morphology.train_morph import evaluate_morph, train_morph_language
 from src.v4_morphology.world_morph import build_morph_dataset
 
 
@@ -147,6 +148,14 @@ def run_morph(device: torch.device, eval_only: bool, ckpt_path: str | None):
     else:
         train_x, test_x = build_morph_dataset(cfg, device)
         sender, receiver = train_morph_language(train_x, test_x, cfg, device)
+        te_stats = evaluate_morph(sender, receiver, test_x, cfg)
+        if te_stats["attr_acc"] < 0.70:
+            print(
+                f"\n[WARN] Stage 1 Attr Acc is {te_stats['attr_acc']*100:.1f}% (<70%). "
+                "Skipping Stage 2 2D PPO and printing lexicon diagnostics."
+            )
+            analyze_morph_lexicon(sender, test_x, cfg)
+            return
         executor = train_executor_2d(sender, receiver, cfg, device)
         save_morph_checkpoint(sender, receiver, executor, cfg.ckpt_path)
 
