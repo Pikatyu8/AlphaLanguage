@@ -1,4 +1,5 @@
 import argparse
+import os
 import random
 import time
 
@@ -6,10 +7,12 @@ import torch
 
 from src.agents import Receiver, Sender
 from src.cli import analyze_language, interactive_session
-from src.config import Config, World2DConfig
+from src.config import Config, TrafficWorldConfig, World2DConfig
 from src.metrics import evaluate
+from src.ppo_traffic import load_traffic_checkpoint, train_traffic_world
 from src.ppo_train import train_2d_world
 from src.replay_2d import replay_session
+from src.replay_traffic import replay_traffic_session
 from src.train import imitate_teacher, interact_train
 from src.world import build_dataset, concept_to_str, tokens_to_phonetic
 
@@ -93,18 +96,51 @@ def run_2d(device: torch.device):
     replay_session(sender, receiver, cfg, device)
 
 
+def run_traffic(device: torch.device, eval_only: bool, ckpt_path: str | None):
+    cfg = TrafficWorldConfig()
+    if ckpt_path is not None:
+        cfg.ckpt_path = ckpt_path
+    set_seed(cfg.seed)
+    gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    print(f"Starting AlphaLanguage 2D Traffic World on {device} ({gpu_name})")
+
+    if eval_only:
+        if not os.path.exists(cfg.ckpt_path):
+            raise FileNotFoundError(
+                f"Checkpoint '{cfg.ckpt_path}' not found. Run training first without --eval-only."
+            )
+        sender, receiver = load_traffic_checkpoint(cfg, device, cfg.ckpt_path)
+    else:
+        sender, receiver = train_traffic_world(cfg, device)
+
+    replay_traffic_session(sender, receiver, cfg, device)
+
+
 def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["2d", "v1"],
-        default="2d",
-        help="Experiment mode: '2d' for egocentric 2D RL world, 'v1' for 4-attr game",
+        choices=["traffic", "2d", "v1"],
+        default="traffic",
+        help="Experiment mode: 'traffic' (2D lights + two-way), '2d' (baseline 2D), 'v1' (4-attr)",
+    )
+    parser.add_argument(
+        "--eval-only",
+        action="store_true",
+        help="Skip training, load saved binary checkpoint from bin/, and launch replay",
+    )
+    parser.add_argument(
+        "--ckpt",
+        type=str,
+        default=None,
+        help="Custom path to saved model binary (default: bin/alpha_traffic.bin)",
     )
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "2d":
+    if args.mode == "traffic":
+        run_traffic(device, args.eval_only, args.ckpt)
+    elif args.mode == "2d":
         run_2d(device)
     else:
         run_v1(device)

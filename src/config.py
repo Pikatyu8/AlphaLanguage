@@ -85,3 +85,55 @@ class World2DConfig:
 
     def __post_init__(self):
         assert len(self.syllables) == self.vocab_size
+
+
+@dataclass
+class TrafficWorldConfig:
+    seed: int = 42
+    grid_size: int = 7
+    max_steps: int = 24
+    num_envs: int = 512
+
+    # Two-way communication vocabularies (0 = <SILENT>)
+    vocab_s2r: int = 16
+    vocab_r2s: int = 8
+    msg_len_s2r: int = 2
+    hidden_dim: int = 128
+
+    # PPO hyperparameters
+    total_updates: int = 450
+    ppo_epochs: int = 4
+    num_minibatches: int = 4
+    lr: float = 3e-4
+    gamma: float = 0.98
+    gae_lambda: float = 0.95
+    clip_eps: float = 0.2
+    vf_coef: float = 0.5
+    ent_coef_start: float = 0.025
+    ent_coef_end: float = 0.005
+
+    # Anti-synonym, sparse speech & self-reliance dropout
+    warmup_frac: float = 0.25
+    speech_cost_max: float = 0.012
+    synonym_coef_max: float = 0.03
+    channel_dropout: float = 0.10
+
+    ckpt_path: str = "bin/alpha_traffic.bin"
+
+    syllables_s2r: List[str] = field(
+        default_factory=lambda: [
+            ".",  # 0 = <SILENT>
+            "ka", "tu", "mo", "ri", "va", "ze", "lo", "pa",
+            "su", "ne", "da", "ki", "ro", "fa", "te",
+        ]
+    )
+    syllables_r2s: List[str] = field(
+        default_factory=lambda: [
+            ".",  # 0 = <SILENT>
+            "mi", "ko", "ta", "zu", "pi", "de", "go",
+        ]
+    )
+
+    def __post_init__(self):
+        assert len(self.syllables_s2r) == self.vocab_s2r
+        assert len(self.syllables_r2s) == self.vocab_r2s
