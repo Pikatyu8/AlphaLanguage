@@ -40,6 +40,7 @@ from src.v5_readable.replay_readable import (
 from src.v5_readable.train_readable import train_readable_language
 from src.v6_wiki.cli_wiki import run_wiki_mode
 from src.v7_episodic.replay_16 import run_episodic_mode
+from src.v8_trainer.trainer import run_trainer_mode
 
 
 def set_seed(seed: int):
@@ -206,8 +207,8 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
-        default="episodic",
+        choices=["trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
+        default="trainer",
         help="Experiment mode",
     )
     parser.add_argument(
@@ -230,7 +231,9 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "episodic":
+    if args.mode == "trainer":
+        run_trainer_mode()
+    elif args.mode == "episodic":
         run_episodic_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "wiki":
         run_wiki_mode(device, args.wiki_action)

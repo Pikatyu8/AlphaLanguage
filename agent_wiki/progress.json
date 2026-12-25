@@ -1,0 +1,227 @@
+{
+  "total_reviews": 2,
+  "streak": 1,
+  "best_streak": 1,
+  "words": {
+    "Entity:drone": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Entity:valve": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Entity:gate": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Entity:sensor": {
+      "box": 1,
+      "correct": 1,
+      "wrong": 0
+    },
+    "Entity:beacon": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 1
+    },
+    "Entity:core": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Entity:tank": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Entity:relay": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Signal:green": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Signal:red": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Signal:amber": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Signal:blue": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Signal:white": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Signal:gold": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Condition:broken": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Condition:hot": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Condition:locked": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Condition:jammed": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Condition:leaking": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Condition:offline": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Action:scan": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Action:repair": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Action:cool": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Action:unlock": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Action:purge": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Action:reboot": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Sector:northwest": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Sector:northeast": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Sector:southwest": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Sector:southeast": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Connector:then": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Connector:because": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Connector:but": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Connector:therefore": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Outcome:succeeded": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Outcome:failed": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Outcome:blocked": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "Outcome:not": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "EventVerb:overheated": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "EventVerb:triggered": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "EventVerb:approached": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "EventVerb:attempted": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "EventVerb:stopped": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    },
+    "EventVerb:needs": {
+      "box": 0,
+      "correct": 0,
+      "wrong": 0
+    }
+  }
+}
