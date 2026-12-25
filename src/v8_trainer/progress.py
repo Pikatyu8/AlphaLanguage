@@ -52,12 +52,16 @@ class TrainerProgress:
         return random.choices(entries, weights=weights, k=1)[0]
 
 
-def progress_path(wiki_dir: str = DEFAULT_WIKI_DIR) -> str:
-    return os.path.join(wiki_dir, PROGRESS_FILE)
+def progress_path(
+    wiki_dir: str = DEFAULT_WIKI_DIR, filename: str = PROGRESS_FILE
+) -> str:
+    return os.path.join(wiki_dir, filename)
 
 
-def load_progress(wiki_dir: str = DEFAULT_WIKI_DIR) -> TrainerProgress:
-    path = progress_path(wiki_dir)
+def load_progress(
+    wiki_dir: str = DEFAULT_WIKI_DIR, filename: str = PROGRESS_FILE
+) -> TrainerProgress:
+    path = progress_path(wiki_dir, filename)
     if not os.path.exists(path):
         return TrainerProgress()
     with open(path, "r", encoding="utf-8") as f:
@@ -71,9 +75,13 @@ def load_progress(wiki_dir: str = DEFAULT_WIKI_DIR) -> TrainerProgress:
     )
 
 
-def save_progress(prog: TrainerProgress, wiki_dir: str = DEFAULT_WIKI_DIR):
+def save_progress(
+    prog: TrainerProgress,
+    wiki_dir: str = DEFAULT_WIKI_DIR,
+    filename: str = PROGRESS_FILE,
+):
     os.makedirs(wiki_dir, exist_ok=True)
-    path = progress_path(wiki_dir)
+    path = progress_path(wiki_dir, filename)
     payload = {
         "total_reviews": prog.total_reviews,
         "streak": prog.streak,
