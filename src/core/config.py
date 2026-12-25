@@ -200,3 +200,67 @@ class MorphologyConfig:
     @property
     def total_input_dim(self) -> int:
         return sum(self.attr_dims)
+
+
+@dataclass
+class ReadableConfig:
+    seed: int = 42
+    phonemes: List[str] = field(
+        default_factory=lambda: [
+            "",  # 0 = silent slot
+            "a", "e", "i", "o", "u",
+            "ka", "ma", "na", "ri", "se", "ta", "lo",
+        ]
+    )
+    max_syl: int = 3
+    hidden_dim: int = 128
+    batch_size: int = 256
+    zipf_s: float = 1.1
+    omit_prob: float = 0.25
+
+    # Evaluation mission counts
+    eval_missions: int = 1000
+
+    # Stage 1: Atomic Lexicon Iterated Learning
+    bootstrap_steps: int = 1800
+    num_generations: int = 6
+    imitation_steps: int = 150
+    interact_steps: int = 900
+    prefix_coef: float = 0.60
+    zipf_len_coef: float = 0.25
+
+    # Stage 2: 2D Grounded Execution PPO
+    exec_num_envs: int = 512
+    exec_max_steps: int = 22
+    exec_updates: int = 180
+    exec_lr: float = 4e-4
+
+    ckpt_path: str = "bin/alpha_readable.bin"
+
+    attr_names: List[str] = field(
+        default_factory=lambda: ["Entity", "Signal", "Condition", "Action", "Sector"]
+    )
+    # Ordered roughly from most frequent to rarest for Zipf distribution
+    attr_values: List[List[str]] = field(
+        default_factory=lambda: [
+            ["drone", "valve", "gate", "sensor", "beacon", "core", "tank", "relay"],
+            ["green", "red", "amber", "blue", "white", "gold"],
+            ["none", "broken", "hot", "locked", "jammed", "leaking", "offline"],
+            ["scan", "repair", "cool", "unlock", "purge", "reboot"],
+            ["any", "nw", "ne", "sw", "se"],
+        ]
+    )
+    # Natural human-friendly word order: Signal Entity Condition Action Sector
+    syntax_order: List[int] = field(default_factory=lambda: [1, 0, 2, 3, 4])
+
+    @property
+    def num_phonemes(self) -> int:
+        return len(self.phonemes)
+
+    @property
+    def attr_dims(self) -> List[int]:
+        return [len(v) for v in self.attr_values]
+
+    @property
+    def total_input_dim(self) -> int:
+        return sum(self.attr_dims)

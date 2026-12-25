@@ -8,6 +8,7 @@ import torch
 from src.core.config import (
     Config,
     MorphologyConfig,
+    ReadableConfig,
     TrafficWorldConfig,
     World2DConfig,
 )
@@ -22,13 +23,21 @@ from src.v3_traffic.ppo_traffic import load_traffic_checkpoint, train_traffic_wo
 from src.v3_traffic.replay_traffic import replay_traffic_session
 from src.v4_morphology.exec_2d import train_executor_2d
 from src.v4_morphology.replay_morph import (
+    analyze_morph_lexicon,
     load_morph_checkpoint,
     replay_morph_session,
     save_morph_checkpoint,
 )
-from src.v4_morphology.replay_morph import analyze_morph_lexicon
 from src.v4_morphology.train_morph import evaluate_morph, train_morph_language
 from src.v4_morphology.world_morph import build_morph_dataset
+from src.v5_readable.exec_v5 import train_executor_v5
+from src.v5_readable.lexicon_env import build_concepts, sample_zipf_missions
+from src.v5_readable.replay_readable import (
+    load_readable_checkpoint,
+    replay_readable_session,
+    save_readable_checkpoint,
+)
+from src.v5_readable.train_readable import train_readable_language
 
 
 def set_seed(seed: int):
@@ -162,12 +171,41 @@ def run_morph(device: torch.device, eval_only: bool, ckpt_path: str | None):
     replay_morph_session(sender, receiver, executor, test_x, cfg, device)
 
 
+def run_readable(device: torch.device, eval_only: bool, ckpt_path: str | None):
+    cfg = ReadableConfig()
+    if ckpt_path is not None:
+        cfg.ckpt_path = ckpt_path
+    set_seed(cfg.seed)
+    gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
+    print(f"Starting AlphaLanguage Human-Friendly Grammar on {device} ({gpu_name})")
+
+    metas, cat_dists = build_concepts(cfg)
+    eval_missions = sample_zipf_missions(cfg.eval_missions, cfg, cat_dists, device)
+
+    if eval_only:
+        if not os.path.exists(cfg.ckpt_path):
+            raise FileNotFoundError(
+                f"Checkpoint '{cfg.ckpt_path}' not found. Run training first without --eval-only."
+            )
+        sender, receiver, executor = load_readable_checkpoint(
+            cfg, len(metas), device, cfg.ckpt_path
+        )
+    else:
+        sender, receiver = train_readable_language(metas, eval_missions, cfg, device)
+        executor = train_executor_v5(sender, receiver, metas, cat_dists, cfg, device)
+        save_readable_checkpoint(sender, receiver, executor, cfg.ckpt_path)
+
+    replay_readable_session(
+        sender, receiver, executor, metas, cat_dists, eval_missions, cfg, device
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["morph", "traffic", "2d", "v1"],
-        default="morph",
+        choices=["readable", "morph", "traffic", "2d", "v1"],
+        default="readable",
         help="Experiment mode",
     )
     parser.add_argument(
@@ -184,7 +222,9 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "morph":
+    if args.mode == "readable":
+        run_readable(device, args.eval_only, args.ckpt)
+    elif args.mode == "morph":
         run_morph(device, args.eval_only, args.ckpt)
     elif args.mode == "traffic":
         run_traffic(device, args.eval_only, args.ckpt)
