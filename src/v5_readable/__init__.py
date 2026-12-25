@@ -1,0 +1,1 @@
+"""Human-friendly 1-word-1-concept language with Zipf law and emergent prefixes."""

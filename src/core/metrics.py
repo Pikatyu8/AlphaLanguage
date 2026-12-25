@@ -118,3 +118,41 @@ def evaluate(sender, receiver, data_x: torch.Tensor, cfg: Config) -> Dict[str, f
         "topsim": topsim,
         "posdis": posdis,
     }
+
+
+def compute_macro_f1(
+    targets: List[int], preds: List[int], num_classes: int
+) -> float:
+    f1s: List[float] = []
+    for c in range(num_classes):
+        tp = sum(1 for t, p in zip(targets, preds) if t == c and p == c)
+        fp = sum(1 for t, p in zip(targets, preds) if t != c and p == c)
+        fn = sum(1 for t, p in zip(targets, preds) if t == c and p != c)
+        if tp + fn == 0 and fp == 0:
+            continue
+        denom = 2 * tp + fp + fn
+        f1s.append((2.0 * tp / denom) if denom > 0 else 0.0)
+    return sum(f1s) / len(f1s) if f1s else 0.0
+
+
+def compute_mcc(
+    targets: List[int], preds: List[int], num_classes: int
+) -> float:
+    # Multiclass Matthews Correlation Coefficient (Gorodkin generalization)
+    n = len(targets)
+    if n == 0:
+        return 0.0
+    cm = [[0] * num_classes for _ in range(num_classes)]
+    for t, p in zip(targets, preds):
+        cm[t][p] += 1
+    c = sum(cm[k][k] for k in range(num_classes))
+    t_k = [sum(cm[k]) for k in range(num_classes)]
+    p_k = [sum(cm[i][k] for i in range(num_classes)) for k in range(num_classes)]
+    sum_pt = sum(p_k[k] * t_k[k] for k in range(num_classes))
+    sum_p2 = sum(p * p for p in p_k)
+    sum_t2 = sum(t * t for t in t_k)
+    num = c * n - sum_pt
+    den_sq = (n * n - sum_p2) * (n * n - sum_t2)
+    if den_sq <= 0:
+        return 0.0
+    return num / math.sqrt(den_sq)
