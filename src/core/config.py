@@ -335,7 +335,7 @@ class MultiAgent16Config:
     eng_vocab_size: int = 5
 
     # PPO hyperparameters
-    total_updates: int = 600
+    total_updates: int = 750
     ppo_epochs: int = 3
     num_minibatches: int = 4
     lr: float = 3.5e-4

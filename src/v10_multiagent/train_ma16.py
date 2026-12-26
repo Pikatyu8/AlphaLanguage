@@ -67,9 +67,9 @@ def train_ma16(
     print(f"Training Multi-Agent 16x16 Survival PPO ({B} envs on {device}, {mode_str})\n")
     print(
         f"{'Update':<9} | {'Win':<6} | {'1:1':<5} | {'1:N':<5} | {'N:1':<5} | {'N:M':<5} | "
-        f"{'SC':<5} | {'WC':<5} | {'Red':<5} | {'Bat':<4} | {'Curr':<4} | {'Talk':<5} | {'FPS':<6} | {'Time'}"
+        f"{'SC':<5} | {'WC':<5} | {'Red':<5} | {'Bat':<4} | {'Curr':<4} | {'Talk':<5} | {'V2':<2} | {'FPS':<6} | {'Time'}"
     )
-    print("-" * 109)
+    print("-" * 114)
 
     t0 = time.time()
     r_win = r_sc = r_wc = r_red = r_bat = r_eps = 0
@@ -77,16 +77,17 @@ def train_ma16(
     r_tn = [0, 0, 0, 0]
     ema_win = 0.0
     compress_on = False
+    compress_steps = 0
 
     for update in range(1, cfg.total_updates + 1):
         frac = (update - 1) / max(1, cfg.total_updates - 1)
         ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
 
-        # Smoothly phase out East warm-start curriculum by 45% of training
-        if frac < 0.20:
+        # Fixed update-count curriculum so extending total_updates adds pure compression time
+        if update <= 120:
             env.curriculum_east_prob = 0.50
-        elif frac < 0.45:
-            env.curriculum_east_prob = 0.50 * (1.0 - (frac - 0.20) / 0.25)
+        elif update <= 270:
+            env.curriculum_east_prob = 0.50 * (1.0 - (update - 120) / 150.0)
         else:
             env.curriculum_east_prob = 0.0
 
@@ -96,8 +97,17 @@ def train_ma16(
                 print(f"[Thermostat] Compression ON at update {update} (EMA Win={ema_win*100:.1f}%)")
             elif compress_on and ema_win < cfg.compress_success_gate - 0.06:
                 compress_on = False
+                compress_steps = 0
                 print(f"[Thermostat] Compression OFF at update {update} (EMA Win={ema_win*100:.1f}%)")
-        speech_cost = cfg.speech_cost_max if compress_on else 0.0
+
+        if compress_on:
+            compress_steps += 1
+            ramp = min(1.0, compress_steps / 40.0)
+            speech_cost = cfg.speech_cost_max * ramp
+            syn_coef = 0.025 * ramp
+        else:
+            speech_cost = 0.0
+            syn_coef = 0.0
 
         buf_sobs = torch.zeros((T, B, SCOUT_OBS_DIM), device=device)
         buf_eobs = torch.zeros((T, B, 2, ENG_OBS_DIM), device=device)
@@ -211,7 +221,7 @@ def train_ma16(
                 stok_flat = buf_stok[:, mb].reshape(T * mb_sz, cfg.scout_msg_len)
                 topo_mb = buf_topo[:, mb].reshape(T * mb_sz)
 
-                _, lp_s_new, ent_s, logits0, (ps0, ps1) = scout(sobs_mb, actions_tok=stok_flat)
+                _, lp_s_new, ent_s, logits0, (_, ps1) = scout(sobs_mb, actions_tok=stok_flat)
                 vals_new = critic(cobs_mb).view(T, mb_sz)
 
                 stok_pair = (
@@ -250,7 +260,8 @@ def train_ma16(
                     # Slot 0 anchored to lexicon_2k arity markers: 1=una(1:1), 2=ura(1:N), 3=usa(N:1), 4=uta(N:M)
                     loss = loss + cfg.anchor_coef * F.cross_entropy(logits0, topo_mb + 1)
                 if compress_on:
-                    loss = loss + 0.015 * (active_marginal_entropy(ps0) + active_marginal_entropy(ps1))
+                    # Compress only free Slot 2 so anchored Slot 1 stays untouched
+                    loss = loss + syn_coef * active_marginal_entropy(ps1)
 
                 opt.zero_grad()
                 loss.backward()
@@ -261,6 +272,9 @@ def train_ma16(
             el = time.time() - t0
             fps = int((update * B * T) / max(el, 1e-6))
             talk_pct = 100.0 * (buf_stok != 0).any(dim=-1).float().mean().item()
+            s2 = buf_stok[:, :, 1]
+            s2_sp = s2[s2 != 0]
+            v2_cnt = int(s2_sp.unique().numel()) if s2_sp.numel() > 0 else 0
             den = max(1, r_eps)
             t_strs = [
                 f"{100.0*r_tw[ti]/r_tn[ti]:4.0f}%" if r_tn[ti] > 0 else "   - "
@@ -271,7 +285,7 @@ def train_ma16(
                 f"{t_strs[0]} | {t_strs[1]} | {t_strs[2]} | {t_strs[3]} | "
                 f"{100.0*r_sc/den:4.1f}% | {100.0*r_wc/den:4.1f}% | "
                 f"{100.0*r_red/den:4.1f}% | {100.0*r_bat/den:3.1f}% | "
-                f"{env.curriculum_east_prob:4.2f} | {talk_pct:4.0f}% | {fps:6d} | {el:5.1f}s"
+                f"{env.curriculum_east_prob:4.2f} | {talk_pct:4.0f}% | {v2_cnt:2d} | {fps:6d} | {el:5.1f}s"
             )
             r_win = r_sc = r_wc = r_red = r_bat = r_eps = 0
             r_tw = [0, 0, 0, 0]
