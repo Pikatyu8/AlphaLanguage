@@ -19,10 +19,13 @@ from src.v11_ambient.ambient_vocab import (
 from src.v12_ambient_world.world_gen import (
     DIR_ARROWS,
     DIR_NAMES,
+    WATER_KINDS,
     WorldState,
+    build_terrain_map,
     compute_landmark_geometry,
     generate_world,
     move_observer,
+    narrate_trails,
     narrate_world,
     turn_observer,
 )
@@ -32,6 +35,7 @@ LANDMARK_HEADS = [
     "voice", "polarity", "verb", "position", "distance", "perspective",
 ]
 
+
 def _print_interlinear(al_words: List[str], en_gloss: List[str], width: int = 8):
     for i in range(0, len(al_words), width):
         ac = al_words[i : i + width]
@@ -40,36 +44,79 @@ def _print_interlinear(al_words: List[str], en_gloss: List[str], width: int = 8)
         print("    AL: " + "".join(a.ljust(w) for a, w in zip(ac, cols)))
         print("    EN: " + "".join(e.ljust(w) for e, w in zip(ec, cols)))
 
-def render_world_ascii(world: WorldState, half: int = 10):
-    size = 2 * half + 1
-    grid = [["." for _ in range(size)] for _ in range(size)]
 
+def render_world_ascii(world: WorldState, half_x: int = 20, half_y: int = 10):
+    w = 2 * half_x + 1  # 41
+    h = 2 * half_y + 1  # 21
+    grid = [["." for _ in range(w)] for _ in range(h)]
+
+    # Layer 1: terrain footprints scaled by radius
+    tmap = build_terrain_map(world.landmarks)
+    for (tx, ty), (glyph, _) in tmap.items():
+        gx = tx - world.obs_x + half_x
+        gy = ty - world.obs_y + half_y
+        if 0 <= gx < w and 0 <= gy < h:
+            grid[gy][gx] = glyph
+
+    # Layer 2: grounded trails (+) and water-crossing bridges (#)
+    for tr in world.trails:
+        for tx, ty in tr.cells:
+            gx = tx - world.obs_x + half_x
+            gy = ty - world.obs_y + half_y
+            if 0 <= gx < w and 0 <= gy < h:
+                is_water = (tx, ty) in tmap and tmap[(tx, ty)][1] in WATER_KINDS
+                grid[gy][gx] = "#" if is_water else "+"
+
+    # Layer 3: landmark tags (clamped to border edge if outside viewport so nothing vanishes)
     for lm in world.landmarks:
-        rx = lm.x - world.obs_x
-        ry = lm.y - world.obs_y
-        gx = max(0, min(size - 1, rx + half))
-        gy = max(0, min(size - 1, ry + half))
+        gx = max(0, min(w - 1, lm.x - world.obs_x + half_x))
+        gy = max(0, min(h - 1, lm.y - world.obs_y + half_y))
         grid[gy][gx] = str(lm.tag)
 
-    grid[half][half] = DIR_ARROWS[world.obs_dir]
+    # Layer 4: observer arrow
+    grid[half_y][half_x] = DIR_ARROWS[world.obs_dir]
+
+    inner_w = 2 * w - 1
+    top_lbl = "--- N ---"
+    bot_lbl = "--- S ---"
+    pad_l = (inner_w - len(top_lbl)) // 2
+    pad_r = inner_w - len(top_lbl) - pad_l
 
     print(
-        f"\nObserver at ({world.obs_x:+d}, {world.obs_y:+d}) facing {DIR_NAMES[world.obs_dir]} ({DIR_ARROWS[world.obs_dir]}) | "
-        f"{world.time_word}, {world.weather_word}, {world.temp_word}, {world.light_word}"
+        f"\nObserver ({world.obs_x:+d}, {world.obs_y:+d}) facing {DIR_NAMES[world.obs_dir]} "
+        f"({DIR_ARROWS[world.obs_dir]}) | {world.time_word}, {world.weather_word}, "
+        f"{world.temp_word}, {world.light_word} | {len(world.landmarks)} landmarks, "
+        f"{len(world.trails)} trails"
     )
-    for row in grid:
-        print("  " + " ".join(row))
+    print("  +" + "-" * pad_l + top_lbl + "-" * pad_r + "+")
+    for ry, row in enumerate(grid):
+        side_l = "W" if ry == half_y else "|"
+        side_r = "E" if ry == half_y else "|"
+        print(f"  {side_l}" + " ".join(row) + f"{side_r}")
+    print("  +" + "-" * pad_l + bot_lbl + "-" * pad_r + "+")
+    print("  Legend: T=forest Y=tree M=mtn n=hill _=valley ~=water :=desert ,=beach o=island")
+    print("          ==road #=bridge H=house B=city +=trail 1..8=landmarks ^/>/v/<=you")
 
-    print("Landmarks (relative to observer):")
+
+def _print_landmark_directory(world: WorldState):
+    print("\nLandmarks (relative to observer):")
     for lm in world.landmarks:
         pos_w, dist_w, persp_w, dist = compute_landmark_geometry(world, lm)
         dx = lm.x - world.obs_x
         dy = lm.y - world.obs_y
         col_s = f"{lm.color_word} " if lm.color_word else ""
+        nov_s = f"{lm.novelty_word} " if lm.novelty_word else ""
         print(
-            f"  [{lm.tag}] {lm.size_word} {col_s}{lm.kind:8s} "
+            f"  [{lm.tag}] {lm.size_word} {col_s}{nov_s}{lm.kind:8s} "
             f"d=({dx:+3d},{dy:+3d},z={lm.z:+d}) r={dist:4.1f} -> {pos_w}, {dist_w}, view:{persp_w}"
         )
+    if world.trails:
+        print("Trails:")
+        for tr in world.trails:
+            la, lb = world.landmarks[tr.a_idx], world.landmarks[tr.b_idx]
+            br = " [BRIDGE]" if tr.has_bridge else ""
+            print(f"  [{la.tag}]{la.kind} <--> [{lb.tag}]{lb.kind} ({len(tr.cells)} cells){br}")
+
 
 @torch.no_grad()
 def _decode_phrase(
@@ -81,6 +128,7 @@ def _decode_phrase(
     )
     out = model(ids)
     return {name: int(lg[0].argmax(dim=-1).item()) for name, lg in out.items()}
+
 
 @torch.no_grad()
 def run_grounded_benchmark(
@@ -96,7 +144,7 @@ def run_grounded_benchmark(
     s2_gt: Dict[str, List[int]] = {k: [] for k in HEAD_NAMES}
 
     for _ in range(num_worlds):
-        w = generate_world()
+        w = generate_world(num_landmarks=3)
         clauses = narrate_world(lex, w)
         _, al1, _, _, sc1 = clauses[0]
         _, al2, _, _, sc2 = clauses[1]
@@ -145,16 +193,22 @@ def run_grounded_benchmark(
         f"F1={f1_2lm:.3f} | MCC={m2_lm:.3f}"
     )
 
+
 def _show_world_narration(
     lex: AmbientLexicon,
     world: WorldState,
     model: AmbientListener | None,
     cfg: AmbientConfig,
     device: torch.device,
+    show_all: bool = False,
 ):
-    render_world_ascii(world)
-    print("\nMulti-sentence AlphaLanguage narration:")
-    clauses = narrate_world(lex, world)
+    render_world_ascii(world, half_x=20, half_y=10)
+    limit = None if show_all else 3
+    print(
+        f"\nMulti-sentence AlphaLanguage narration "
+        f"({'all ' + str(len(world.landmarks)) if show_all else '3 nearest'} landmarks + trails):"
+    )
+    clauses = narrate_world(lex, world, max_landmarks=limit)
     for tag, al_w, en_g, summary, sc in clauses:
         print(f"\n  [{tag}] {summary}")
         _print_interlinear(al_w, en_g)
@@ -169,6 +223,11 @@ def _show_world_narration(
             print(
                 f"    Listener S1: {f'{total_h}/{total_h} OK' if not diffs else 'DIFF: ' + ', '.join(diffs)}"
             )
+
+    for tag, al_w, en_g, sm, _ in narrate_trails(lex, world, max_trails=2):
+        print(f"\n  [{tag}] {sm}")
+        _print_interlinear(al_w, en_g)
+
 
 def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
     cfg = AmbientConfig()
@@ -191,14 +250,17 @@ def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
     if model is not None:
         run_grounded_benchmark(lex, model, cfg, device, num_worlds=500)
 
-    world = generate_world()
-    _show_world_narration(lex, world, model, cfg, device)
+    show_all = False
+    world = generate_world(num_landmarks=8)
+    _show_world_narration(lex, world, model, cfg, device, show_all=show_all)
 
     print("\n" + "=" * 78)
-    print("AMBIENT WORLD EXPLORER (North-up map: ^/>/v/< observer, 1/2/3 landmarks)")
+    print("AMBIENT WORLD EXPLORER (41x21 North-up map: 8 landmarks + trails/bridges)")
     print("w/s/a/d - Move Fwd / Back / Strafe Left / Strafe Right")
     print("q/e     - Turn Left / Right")
-    print("n       - Generate new procedural world")
+    print("f       - Toggle narration (3 nearest vs ALL 8 landmarks)")
+    print("l       - List all 8 landmarks & trails")
+    print("n       - Generate new procedural world (8 landmarks)")
     print("t       - Re-run 500-world zero-shot benchmark (S1 Full vs S2 Ellipsis)")
     print("x       - Quit")
     print("=" * 78)
@@ -206,7 +268,7 @@ def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
     notify_ready("AlphaLanguage - World Ready", "Ambient World Explorer ready for command input.")
 
     while True:
-        cmd = input("\nCommand [w/s/a/d/q/e/n/t/x]: ").strip().lower()
+        cmd = input("\nCommand [w/s/a/d/q/e/f/l/n/t/x]: ").strip().lower()
         if cmd == "x":
             break
         elif cmd == "w":
@@ -221,8 +283,13 @@ def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
             turn_observer(world, -1)
         elif cmd == "e":
             turn_observer(world, 1)
+        elif cmd == "f":
+            show_all = not show_all
+        elif cmd == "l":
+            _print_landmark_directory(world)
+            continue
         elif cmd == "n":
-            world = generate_world()
+            world = generate_world(num_landmarks=8)
         elif cmd == "t":
             if model is not None:
                 run_grounded_benchmark(lex, model, cfg, device, num_worlds=500)
@@ -231,4 +298,4 @@ def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
             continue
         else:
             continue
-        _show_world_narration(lex, world, model, cfg, device)
+        _show_world_narration(lex, world, model, cfg, device, show_all=show_all)

@@ -234,7 +234,7 @@ class DiscourseListener(nn.Module):
             enc_layer, num_layers=cfg.num_layers, enable_nested_tensor=False
         )
         self.norm = nn.LayerNorm(cfg.d_model)
-        # Single shared 16-head decoder applied to every clause's [SEP] vector
+        # Single shared multi-head decoder applied to every clause's [SEP] vector
         self.heads = nn.ModuleDict(
             {name: nn.Linear(cfg.d_model, dim) for name, dim in HEAD_SPECS}
         )
@@ -305,7 +305,7 @@ def evaluate_discourse(
             coref_acc = c_ok / len(idxs)
 
         results[sname] = {
-            "exact16": exact,
+            "exact": exact,
             "mean_acc": sum(accs) / len(accs),
             "min_acc": min(accs),
             "mean_f1": sum(f1s) / len(f1s),
@@ -348,13 +348,14 @@ def train_discourse_listener(
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr)
     n = x_tr.size(0)
 
+    h_cnt = len(HEAD_NAMES)
     print(
         f"Training 4-layer Pre-LN DiscourseListener on {device} "
-        f"(vocab={DISC_VOCAB_SIZE}, shared 16-head decoder)\n"
+        f"(vocab={DISC_VOCAB_SIZE}, shared {h_cnt}-head decoder)\n"
     )
     print(
         f"{'Epoch':<7} | {'S1 Full':<8} | {'S2 Ellip':<8} | {'S3 Ellip':<8} | "
-        f"{'ko 16/16':<8} | {'koCoref':<8} | {'Time'}"
+        f"{f'ko {h_cnt}/{h_cnt}':<8} | {'koCoref':<8} | {'Time'}"
     )
     print("-" * 74)
     t0 = time.time()
@@ -395,10 +396,10 @@ def train_discourse_listener(
             res = evaluate_discourse(model, x_ev, sep_ev, s3_ev, y_ev, device)
             print(
                 f"{f'{ep}/{cfg.epochs}':<7} | "
-                f"{res['S1_Full']['exact16']*100:6.1f}%  | "
-                f"{res['S2_Ellip']['exact16']*100:6.1f}%  | "
-                f"{res['S3_Ellip']['exact16']*100:6.1f}%  | "
-                f"{res['S_Pro_ko']['exact16']*100:6.1f}%  | "
+                f"{res['S1_Full']['exact']*100:6.1f}%  | "
+                f"{res['S2_Ellip']['exact']*100:6.1f}%  | "
+                f"{res['S3_Ellip']['exact']*100:6.1f}%  | "
+                f"{res['S_Pro_ko']['exact']*100:6.1f}%  | "
                 f"{res['S_Pro_ko']['coref_exact']*100:6.1f}%  | {time.time()-t0:4.1f}s"
             )
 

@@ -37,7 +37,7 @@ def _print_eval_table(title: str, res: Dict[str, Dict[str, float]]):
         r = res[name]
         extra = f" (coref={r['coref_exact']*100:.1f}%)" if name == "S_Pro_ko" else ""
         print(
-            f"{name:<10} | {r['exact16']*100:6.1f}%  | {r['mean_acc']*100:6.1f}% | "
+            f"{name:<10} | {r['exact']*100:6.1f}%  | {r['mean_acc']*100:6.1f}% | "
             f"{r['min_acc']*100:6.1f}% | {r['mean_f1']:7.3f} | {r['mean_mcc']:7.3f} | "
             f"{int(r['n'])}{extra}"
         )
