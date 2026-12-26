@@ -82,11 +82,11 @@ def train_ma16(
         frac = (update - 1) / max(1, cfg.total_updates - 1)
         ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
 
-        # Smoothly phase out East warm-start curriculum by 50% of training
-        if frac < 0.25:
-            env.curriculum_east_prob = 0.65
-        elif frac < 0.50:
-            env.curriculum_east_prob = 0.65 * (1.0 - (frac - 0.25) / 0.25)
+        # Smoothly phase out East warm-start curriculum by 45% of training
+        if frac < 0.20:
+            env.curriculum_east_prob = 0.50
+        elif frac < 0.45:
+            env.curriculum_east_prob = 0.50 * (1.0 - (frac - 0.20) / 0.25)
         else:
             env.curriculum_east_prob = 0.0
 

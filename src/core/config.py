@@ -335,7 +335,7 @@ class MultiAgent16Config:
     eng_vocab_size: int = 5
 
     # PPO hyperparameters
-    total_updates: int = 360
+    total_updates: int = 600
     ppo_epochs: int = 3
     num_minibatches: int = 4
     lr: float = 3.5e-4
@@ -343,8 +343,8 @@ class MultiAgent16Config:
     gae_lambda: float = 0.95
     clip_eps: float = 0.2
     vf_coef: float = 0.5
-    ent_coef_start: float = 0.025
-    ent_coef_end: float = 0.004
+    ent_coef_start: float = 0.030
+    ent_coef_end: float = 0.005
 
     # Anchor Scout slot 0 to lexicon_2k arity markers (una/ura/usa/uta)
     # Set False to test 100% unanchored emergent discovery

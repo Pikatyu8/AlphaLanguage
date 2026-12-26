@@ -237,11 +237,11 @@ class MultiAgentStation16:
                 torch.rand((K,), device=self.device) < self.curriculum_east_prob
             )
             if use_east.any():
-                # Warm-start N:1 / N:M right before East airlocks with switches already ON
+                # Warm-start N:1 / N:M on the East side (past airlocks) with switches already ON
                 ey0 = torch.randint(3, 5, (K,), device=self.device)
-                ex0 = torch.randint(6, 8, (K,), device=self.device)
+                ex0 = torch.randint(9, 11, (K,), device=self.device)
                 ey1 = torch.randint(11, 13, (K,), device=self.device)
-                ex1 = torch.randint(6, 8, (K,), device=self.device)
+                ex1 = torch.randint(9, 11, (K,), device=self.device)
                 e_pos = torch.zeros_like(apos)
                 e_pos[:, 0, 0] = torch.where(swap, ey1, ey0)
                 e_pos[:, 0, 1] = torch.where(swap, ex1, ex0)
@@ -439,7 +439,7 @@ class MultiAgentStation16:
             + 4.0 * win.float()
             - 2.0 * short_circuit.float()
             - 2.0 * wrong_core.float()
-            - 1.2 * hit_red.float()
+            - 0.8 * hit_red.float()
             - 1.2 * battery_dead.float()
             - speech_cost * spoken_count.float()
         )
