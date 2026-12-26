@@ -1,6 +1,7 @@
 import argparse
 import os
 import random
+import sys
 import time
 
 import torch
@@ -208,6 +209,10 @@ def run_readable(device: torch.device, eval_only: bool, ckpt_path: str | None):
 
 
 def main():
+    # Ensure frozen PyInstaller --onedir executable resolves agent_wiki/ and bin/ beside itself
+    if getattr(sys, "frozen", False):
+        os.chdir(os.path.dirname(os.path.abspath(sys.executable)))
+
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",

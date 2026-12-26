@@ -14,17 +14,19 @@ python -m venv venv
 ```powershell
 pip install torch --index-url https://pytorch.org
 ```
-4. Run the default mode (`trainer2k`):
+4. Run the default mode (`ambient`):
 ```powershell
 python main.py
 ```
 
 ## Running Standalone Executable (Windows)
 
-If you are using the pre-built release (`AlphaLanguage-win64.zip`), extract the archive and run `AlphaLanguage.exe` from the terminal (PowerShell or CMD). Ensure that the `agent_wiki` and `bin` folders remain in the same directory as the `.exe` file.
+If you are using the pre-built release (`AlphaLanguage-win64.zip`), extract the archive and run `AlphaLanguage.exe` from the terminal (PowerShell or CMD). Ensure that the `agent_wiki` and `bin` folders remain in the same directory as the `.exe` file. The executable resolves `agent_wiki/` and `bin/` relative to its own folder even when launched from another working directory.
+
+> Note: Training `--mode lex2k` without `--eval-only` requires the local `data/words_cefr/` dataset (not bundled in release archives).
 
 ### Basic Launch
-Run the default mode (`ma16`):
+Run the default mode (`ambient`):
 ```powershell
 .\AlphaLanguage.exe
 ```
@@ -33,9 +35,13 @@ Run the default mode (`ma16`):
 Select a specific simulation, trainer, or research experiment using `--mode`:
 
 ```powershell
+# Current Milestones & Ambient Mode
+.\AlphaLanguage.exe --mode ambient     # Default: ambient descriptions + AmbientListener
+.\AlphaLanguage.exe --mode ma16        # Multi-Agent 16x16 survival PPO
+
 # Interactive Trainers & 2D World
-.\AlphaLanguage.exe --mode trainer2k   # Default
-.\AlphaLanguage.exe --mode trainer
+.\AlphaLanguage.exe --mode trainer2k   # 2K Lexicon Leitner trainer
+.\AlphaLanguage.exe --mode trainer     # 44-word Leitner trainer
 .\AlphaLanguage.exe --mode 2d
 
 # Research Experiments
@@ -51,11 +57,12 @@ Select a specific simulation, trainer, or research experiment using `--mode`:
 ```
 
 ### Evaluation & Checkpoints (`--eval-only`, `--ckpt`)
-For modes that support checkpoints (`lex2k`, `episodic`, `readable`, `morph`, `traffic`), you can skip training and launch the inspector directly using `--eval-only` (loads the default checkpoint from `bin/` or a custom path via `--ckpt`):
+For modes that support checkpoints (`ambient`, `ma16`, `lex2k`, `episodic`, `readable`, `morph`, `traffic`), you can skip training and launch the inspector directly using `--eval-only` (loads the default checkpoint from `bin/` or a custom path via `--ckpt`):
 
 ```powershell
 # Load default checkpoint from bin/
-.\AlphaLanguage.exe --mode episodic --eval-only
+.\AlphaLanguage.exe --mode ambient --eval-only
+.\AlphaLanguage.exe --mode ma16 --eval-only
 
 # Load a custom checkpoint file
 .\AlphaLanguage.exe --mode morph --eval-only --ckpt bin\custom_model.pt
