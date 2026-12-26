@@ -46,6 +46,7 @@ from src.v8_trainer.trainer_2k import run_trainer2k_mode
 from src.v9_lexicon2k.cli_2k import run_lex2k_mode
 from src.v10_multiagent.replay_ma16 import run_ma16_mode
 from src.v11_ambient.cli_ambient import run_ambient_mode
+from src.v12_ambient_world.cli_world import run_ambient_world_mode
 
 
 def set_seed(seed: int):
@@ -216,7 +217,7 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
+        choices=["world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
         default="ambient",
         help="Experiment mode",
     )
@@ -240,7 +241,9 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "ambient":
+    if args.mode == "world":
+        run_ambient_world_mode(device, args.ckpt)
+    elif args.mode == "ambient":
         run_ambient_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "ma16":
         run_ma16_mode(device, args.eval_only, args.ckpt)
