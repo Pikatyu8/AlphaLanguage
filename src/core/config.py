@@ -314,3 +314,43 @@ class Lexicon2KConfig:
     epochs: int = 16
     batch_size: int = 256
     lr: float = 1e-3
+
+
+@dataclass
+class MultiAgent16Config:
+    seed: int = 42
+    grid_size: int = 16
+    num_envs: int = 256
+    max_steps: int = 44
+    hidden_dim: int = 128
+
+    # Battery survival dynamics
+    energy_drain_fwd: float = 0.025
+    energy_drain_turn: float = 0.015
+    energy_drain_wait: float = 0.005
+
+    # Compact protocol built from lexicon_2k.json + u-markers
+    scout_msg_len: int = 2
+    scout_vocab_size: int = 12
+    eng_vocab_size: int = 5
+
+    # PPO hyperparameters
+    total_updates: int = 280
+    ppo_epochs: int = 3
+    num_minibatches: int = 4
+    lr: float = 3.5e-4
+    gamma: float = 0.985
+    gae_lambda: float = 0.95
+    clip_eps: float = 0.2
+    vf_coef: float = 0.5
+    ent_coef_start: float = 0.025
+    ent_coef_end: float = 0.004
+
+    # Anchor Scout slot 0 to lexicon_2k arity markers (una/ura/usa/uta)
+    # Set False to test 100% unanchored emergent discovery
+    anchor_wiki_arity: bool = True
+    anchor_coef: float = 0.30
+    compress_success_gate: float = 0.72
+    speech_cost_max: float = 0.004
+
+    ckpt_path: str = "bin/alpha_ma16.bin"

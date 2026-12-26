@@ -1,0 +1,1 @@
+"""Multi-agent 16x16 survival using lexicon_2k relation arity markers (1:1, 1:N, N:1, N:M)."""
