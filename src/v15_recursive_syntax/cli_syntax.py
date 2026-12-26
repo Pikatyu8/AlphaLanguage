@@ -66,12 +66,14 @@ def _inspect_passage(
     al_c, en_c = render_rec_doc(sv, doc)
     total_w = sum(len(c) for c in al_c)
     x, anc, nm, y, _ = _pack_docs(sv, [doc], cfg.max_seq_len)
-    out = model(x.to(device), anc.to(device))
+    out = model(x.to(device), anc.to(device), nm.to(device))
 
     ok_cnt = 0
     tot_cnt = 0
     diffs: List[str] = []
     for k, lg in out.items():
+        if k.startswith("aux_"):
+            continue
         if k.startswith("node_"):
             for ni in range(depth):
                 tot_cnt += 1
@@ -160,9 +162,9 @@ def _live_swap_demo(
     print("\n" + "=" * 78)
     print("LIVE ADVERSARIAL SWAP CHECK")
     for label, d in [("ORIG", doc), ("CAUSE<->EFF SWAP", c_sw), ("NODE 0<->1 SWAP", n_sw)]:
-        x, anc, _, y, _ = _pack_docs(sv, [d], cfg.max_seq_len)
+        x, anc, nm, y, _ = _pack_docs(sv, [d], cfg.max_seq_len)
         with torch.no_grad():
-            out = model(x.to(device), anc.to(device))
+            out = model(x.to(device), anc.to(device), nm.to(device))
         pc = int(out["s2_cause_idx"][0].argmax().item())
         pe = int(out["s2_eff_idx"][0].argmax().item())
         pt = int(out["s3_tgt_idx"][0].argmax().item())

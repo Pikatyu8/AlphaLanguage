@@ -1,6 +1,6 @@
 import os
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List
 
 import torch
 import torch.nn as nn
@@ -9,6 +9,7 @@ import torch.nn.functional as F
 from src.core.config import RecursiveSyntaxConfig
 from src.core.metrics import compute_macro_f1, compute_mcc
 from src.v9_lexicon2k.grammar import PAD_TOK
+from src.v11_ambient.ambient_vocab import AXIS_LOOKUP
 from src.v15_recursive_syntax.syntax_gen import (
     A_HEAD_DIMS,
     A_HEAD_SPECS,
@@ -33,6 +34,54 @@ from src.v15_recursive_syntax.syntax_gen import (
     swap_first_two_nodes,
 )
 
+POINTER_KEYS = {
+    "s2_cause_idx",
+    "s2_eff_idx",
+    "s3_cond_idx",
+    "s3_tgt_idx",
+    "q_q_arg_idx",
+}
+AUX_SPECS = [
+    ("aux_s2_cause_kind", "s2_cause_idx"),
+    ("aux_s2_eff_kind", "s2_eff_idx"),
+    ("aux_s3_cond_kind", "s3_cond_idx"),
+    ("aux_s3_tgt_kind", "s3_tgt_idx"),
+    ("aux_q_arg_kind", "q_q_arg_idx"),
+]
+
+
+class PointerHead(nn.Module):
+    """Scaled dot-product pointer over parsed S1 node anchor vectors (float32-safe under bf16)."""
+
+    def __init__(self, d_model: int):
+        super().__init__()
+        self.scale = d_model ** -0.5
+        self.q_proj = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Linear(d_model, d_model),
+            nn.LayerNorm(d_model),
+        )
+        self.k_proj = nn.Sequential(
+            nn.Linear(d_model, d_model),
+            nn.GELU(),
+            nn.Linear(d_model, d_model),
+            nn.LayerNorm(d_model),
+        )
+
+    def forward(
+        self,
+        h_clause: torch.Tensor,            # [B, d_model]
+        h_nodes: torch.Tensor,             # [B, 4, d_model]
+        node_mask: torch.Tensor | None,    # [B, 4] bool
+    ) -> torch.Tensor:
+        q = self.q_proj(h_clause).float()
+        k = self.k_proj(h_nodes).float()
+        logits = torch.bmm(k, q.unsqueeze(-1)).squeeze(-1) * self.scale
+        if node_mask is not None:
+            logits = logits.masked_fill(~node_mask, -1e9)
+        return logits
+
 
 class RecursiveSyntaxListener(nn.Module):
     pos_ids: torch.Tensor
@@ -40,6 +89,7 @@ class RecursiveSyntaxListener(nn.Module):
     def __init__(self, cfg: RecursiveSyntaxConfig):
         super().__init__()
         self.cfg = cfg
+        num_lm = len(AXIS_LOOKUP["landmark"][0])
         self.tok_emb = nn.Embedding(REC_VOCAB_SIZE, cfg.d_model, padding_idx=PAD_TOK)
         self.pos_emb = nn.Embedding(cfg.max_seq_len, cfg.d_model)
 
@@ -60,15 +110,28 @@ class RecursiveSyntaxListener(nn.Module):
         self.env_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in ENV_HEAD_SPECS})
         # One shared decoder applied to every nested 'which' ('ri') anchor
         self.node_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in NODE_HEAD_SPECS})
-        self.s2_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in S2_HEAD_SPECS})
-        self.s3_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in S3_HEAD_SPECS})
-        self.q_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in Q_HEAD_SPECS})
+        self.s2_heads = nn.ModuleDict(
+            {k: nn.Linear(cfg.d_model, d) for k, d in S2_HEAD_SPECS if f"s2_{k}" not in POINTER_KEYS}
+        )
+        self.s3_heads = nn.ModuleDict(
+            {k: nn.Linear(cfg.d_model, d) for k, d in S3_HEAD_SPECS if f"s3_{k}" not in POINTER_KEYS}
+        )
+        self.q_heads = nn.ModuleDict(
+            {k: nn.Linear(cfg.d_model, d) for k, d in Q_HEAD_SPECS if f"q_{k}" not in POINTER_KEYS}
+        )
         self.a_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in A_HEAD_SPECS})
+
+        # Explicit bilinear pointer heads + auxiliary mention-kind heads for role-bound coreference
+        self.pointers = nn.ModuleDict({k: PointerHead(cfg.d_model) for k in sorted(POINTER_KEYS)})
+        self.aux_heads = nn.ModuleDict({ak: nn.Linear(cfg.d_model, num_lm) for ak, _ in AUX_SPECS})
 
         self.register_buffer("pos_ids", torch.arange(cfg.max_seq_len, dtype=torch.long))
 
     def forward(
-        self, tok_ids: torch.Tensor, anchor_pos: torch.Tensor
+        self,
+        tok_ids: torch.Tensor,
+        anchor_pos: torch.Tensor,
+        node_mask: torch.Tensor | None = None,
     ) -> Dict[str, torch.Tensor]:
         B = tok_ids.size(0)
         x = self.tok_emb(tok_ids) + self.pos_emb(self.pos_ids).unsqueeze(0)
@@ -99,6 +162,18 @@ class RecursiveSyntaxListener(nn.Module):
             out[f"q_{k}"] = head(h_q)
         for k, head in self.a_heads.items():
             out[f"a_{k}"] = head(h_a)
+
+        out["s2_cause_idx"] = self.pointers["s2_cause_idx"](h_s2, h_nodes, node_mask)
+        out["s2_eff_idx"] = self.pointers["s2_eff_idx"](h_s2, h_nodes, node_mask)
+        out["s3_cond_idx"] = self.pointers["s3_cond_idx"](h_s3, h_nodes, node_mask)
+        out["s3_tgt_idx"] = self.pointers["s3_tgt_idx"](h_s3, h_nodes, node_mask)
+        out["q_q_arg_idx"] = self.pointers["q_q_arg_idx"](h_q, h_nodes, node_mask)
+
+        out["aux_s2_cause_kind"] = self.aux_heads["aux_s2_cause_kind"](h_s2)
+        out["aux_s2_eff_kind"] = self.aux_heads["aux_s2_eff_kind"](h_s2)
+        out["aux_s3_cond_kind"] = self.aux_heads["aux_s3_cond_kind"](h_s3)
+        out["aux_s3_tgt_kind"] = self.aux_heads["aux_s3_tgt_kind"](h_s3)
+        out["aux_q_arg_kind"] = self.aux_heads["aux_q_arg_kind"](h_q)
         return out
 
 
@@ -110,13 +185,25 @@ def _compute_loss(
     losses: List[torch.Tensor] = []
     mask_f = nmask_mb.float()
     denom = mask_f.sum().clamp(min=1.0)
+    lm_mat = y_mb["node_landmark"]
+
     for k, lg in out.items():
+        if k.startswith("aux_"):
+            continue
         tgt = y_mb[k]
         if k.startswith("node_"):
             ce = F.cross_entropy(lg.reshape(-1, lg.size(-1)), tgt.reshape(-1), reduction="none")
             losses.append((ce.view_as(mask_f) * mask_f).sum() / denom)
+        elif k in POINTER_KEYS:
+            # Compute pointer CE in float32 for crisp dot-product gradients
+            losses.append(2.0 * F.cross_entropy(lg.float(), tgt))
         else:
             losses.append(F.cross_entropy(lg, tgt))
+
+    for aux_key, idx_key in AUX_SPECS:
+        aux_tgt = lm_mat.gather(1, y_mb[idx_key].unsqueeze(1)).squeeze(1)
+        losses.append(F.cross_entropy(out[aux_key], aux_tgt))
+
     return torch.stack(losses).sum()
 
 
@@ -137,10 +224,11 @@ def evaluate_recursive_listener(
     for start in range(0, x_ev.size(0), bs):
         bx = x_ev[start : start + bs].to(device)
         ba = anc_ev[start : start + bs].to(device)
+        bnm = nm_ev[start : start + bs].to(device)
         with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
-            out = model(bx, ba)
-        for k, lg in out.items():
-            preds[k].extend(lg.argmax(dim=-1).cpu().tolist())
+            out = model(bx, ba, bnm)
+        for k in y_ev:
+            preds[k].extend(out[k].argmax(dim=-1).cpu().tolist())
 
     n = x_ev.size(0)
     nm_cpu = nm_ev.tolist()
@@ -228,11 +316,15 @@ def evaluate_role_swaps(
     n_swaps = [swap_first_two_nodes(d) for d in orig_docs]
 
     def run_batch(docs: List[RecDoc]) -> Dict[str, List[int]]:
-        x, anc, _, y, _ = _pack_docs(sv, docs, cfg.max_seq_len)
+        x, anc, nm, y, _ = _pack_docs(sv, docs, cfg.max_seq_len)
         keys = ["s2_cause_idx", "s2_eff_idx", "s3_cond_idx", "s3_tgt_idx", "a_ans_kind"]
         preds: Dict[str, List[int]] = {k: [] for k in keys}
         for start in range(0, x.size(0), 128):
-            out = model(x[start : start + 128].to(device), anc[start : start + 128].to(device))
+            out = model(
+                x[start : start + 128].to(device),
+                anc[start : start + 128].to(device),
+                nm[start : start + 128].to(device),
+            )
             for k in keys:
                 preds[k].extend(out[k].argmax(dim=-1).cpu().tolist())
         return {
@@ -288,7 +380,7 @@ def train_recursive_listener(
 ) -> RecursiveSyntaxListener:
     print(
         f"\nBuilding {cfg.train_docs:,} train / {cfg.eval_docs:,} eval recursive passages "
-        f"(depth 2-4, 65 heads, max_seq_len={cfg.max_seq_len})..."
+        f"(depth 2-4, 65 heads + pointer coref, max_seq_len={cfg.max_seq_len})..."
     )
     x_tr, anc_tr, nm_tr, y_tr, wc_tr = generate_rec_dataset(sv, cfg.train_docs, cfg)
     x_ev, anc_ev, nm_ev, y_ev, wc_ev = generate_rec_dataset(sv, cfg.eval_docs, cfg)
@@ -326,7 +418,7 @@ def train_recursive_listener(
             by = {k: v[mb].to(device) for k, v in y_tr.items()}
 
             with torch.amp.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16):
-                out = model(bx, ba)
+                out = model(bx, ba, bnm)
                 loss = _compute_loss(out, by, bnm)
 
             opt.zero_grad()
