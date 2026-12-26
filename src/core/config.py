@@ -354,3 +354,21 @@ class MultiAgent16Config:
     speech_cost_max: float = 0.004
 
     ckpt_path: str = "bin/alpha_ma16.bin"
+
+@dataclass
+class AmbientConfig:
+    seed: int = 42
+    omit_prob: float = 0.20
+
+    # AmbientListener Transformer training (raw 35-syllable vocabulary)
+    train_scenes: int = 40000
+    eval_scenes: int = 2000
+    max_seq_len: int = 72
+    d_model: int = 192
+    nhead: int = 6
+    num_layers: int = 3
+    epochs: int = 14
+    batch_size: int = 256
+    lr: float = 1e-3
+
+    ckpt_path: str = "bin/alpha_ambient.bin"
