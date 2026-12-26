@@ -466,3 +466,39 @@ class CompactConfig:
 
     ckpt_path: str = "bin/alpha_compact.bin"
     v1_ckpt_path: str = "bin/alpha_recursive.bin"
+
+
+@dataclass
+class AlleyPPOConfig:
+    seed: int = 42
+    num_maps: int = 24
+    num_envs: int = 256
+    max_steps: int = 160
+    hidden_dim: int = 160
+
+    # Stage 1: Compact v2 syllable listener for Scout radio reports
+    train_reports: int = 18000
+    eval_reports: int = 1500
+    max_seq_len: int = 40
+    d_model: int = 128
+    nhead: int = 4
+    num_layers: int = 3
+    listener_epochs: int = 10
+    listener_bs: int = 256
+    listener_lr: float = 1e-3
+
+    # Stage 2: Cooperative Fog-of-War PPO
+    ppo_updates: int = 220
+    ppo_epochs: int = 3
+    ppo_minibatches: int = 4
+    ppo_lr: float = 3.5e-4
+    gamma: float = 0.985
+    gae_lambda: float = 0.95
+    clip_eps: float = 0.2
+    vf_coef: float = 0.5
+    ent_coef_start: float = 0.025
+    ent_coef_end: float = 0.004
+    reply_anchor_coef: float = 0.20
+
+    listener_ckpt_path: str = "bin/alpha_alley_listener.bin"
+    ckpt_path: str = "bin/alpha_alley_ppo.bin"
