@@ -50,6 +50,7 @@ from src.v12_ambient_world.cli_world import run_ambient_world_mode
 from src.v8_trainer.trainer_ambient import run_trainer_ambient_mode
 from src.v13_discourse.cli_discourse import run_discourse_mode
 from src.v14_ma_tactical.ppo_tac import run_tactical_mode
+from src.v15_recursive_syntax.cli_syntax import run_recursive_syntax_mode
 
 
 def set_seed(seed: int):
@@ -220,7 +221,7 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["ambient-trainer", "tactical", "discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
+        choices=["recursive", "ambient-trainer", "tactical", "discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
         default="ambient",
         help="Experiment mode",
     )
@@ -253,6 +254,8 @@ def main():
         run_trainer_ambient_mode()
     elif args.mode == "discourse":
         run_discourse_mode(device, args.eval_only, args.ckpt)
+    elif args.mode == "recursive":
+        run_recursive_syntax_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "tactical":
         run_tactical_mode(device, args.eval_only, args.ckpt, resume=args.resume)
     elif args.mode == "world":
