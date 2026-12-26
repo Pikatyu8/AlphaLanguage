@@ -31,10 +31,13 @@ def evaluate_ma16(
     prev_emsg = torch.zeros((num_envs, 2), dtype=torch.long, device=device)
 
     eps_buf: List[List[Dict]] = [[] for _ in range(num_envs)]
+    alive = [True] * num_envs
+    both_sw_ever = [False] * num_envs
+    max_x_seen = [0] * num_envs
     finished: List[Dict] = []
 
-    for _ in range(cfg.max_steps * 2):
-        if len(finished) >= num_envs:
+    for _ in range(cfg.max_steps):
+        if not any(alive):
             break
         s_obs = env.get_scout_obs(prev_emsg)
         e0_obs = env.get_engineer_obs(0)
@@ -65,9 +68,19 @@ def evaluate_ma16(
         win_c = info["win"].cpu().tolist()
         sc_c = info["short_circuit"].cpu().tolist()
         wc_c = info["wrong_core"].cpu().tolist()
+        red_c = info["hit_red"].cpu().tolist()
         bat_c = info["battery_dead"].cpu().tolist()
+        to_c = info["timeout"].cpu().tolist()
+        bsw_c = info["both_sw"].cpu().tolist()
 
         for b in range(num_envs):
+            if not alive[b]:
+                continue
+            if (snap_sw[b][0] and snap_sw[b][1]) or bsw_c[b]:
+                both_sw_ever[b] = True
+            cur_mx = max(snap_pos[b][0][1], snap_pos[b][1][1])
+            if cur_mx > max_x_seen[b]:
+                max_x_seen[b] = cur_mx
             eps_buf[b].append(
                 {
                     "pos": snap_pos[b],
@@ -91,10 +104,15 @@ def evaluate_ma16(
                         "topo": snap_topo[b],
                         "sc": sc_c[b],
                         "wc": wc_c[b],
+                        "red": red_c[b],
                         "bat": bat_c[b],
+                        "to": to_c[b],
+                        "both_sw": both_sw_ever[b],
+                        "max_x": max_x_seen[b],
                     }
                 )
                 eps_buf[b] = []
+                alive[b] = False
 
         h_next = torch.stack([h0_n, h1_n], dim=1)
         h_e = torch.where(done.view(num_envs, 1, 1), torch.zeros_like(h_next), h_next)
@@ -145,13 +163,70 @@ def analyze_ma16_comms(episodes: List[Dict], scout_vocab: List[str], eng_vocab: 
                 f"(conf: {100.0*top_c/len(vl):5.1f}%, n={len(vl)})"
             )
 
-    # Also print average win rate per topology
-    print("\nWin rate by relation topology:")
+    # Conditional Scout Slot 2 alignment inside topologies with hidden target selection
+    print("\n[Scout Slot 2 — Conditional by Topology] (including '.' silent)")
+    for ti, key, label, vals_lbl in [
+        (1, "msw", "1:N -> MasterSw", ["S0", "S1"]),
+        (2, "tc", "N:1 -> TargetCore", ["C0", "C1"]),
+    ]:
+        sub_st = [st for st in all_steps if st["topo"] == ti]
+        if len(sub_st) < 20:
+            continue
+        toks2 = [st["s_tok"][1] for st in sub_st]
+        tgt2 = [st[key] for st in sub_st]
+        mi, hx = mutual_info(toks2, tgt2)
+        print(f"  {label:18s} (MI/H = {100.0*mi/(hx+1e-12):5.1f}%, steps={len(sub_st)})")
+        tmap = defaultdict(list)
+        for tk, tg in zip(toks2, tgt2):
+            tmap[tk].append(tg)
+        min_cnt = max(10, len(sub_st) // 25)
+        for tk, vl in sorted(tmap.items(), key=lambda p: -len(p[1])):
+            if len(vl) < min_cnt:
+                continue
+            top_v, top_c = Counter(vl).most_common(1)[0]
+            print(
+                f"    '{scout_vocab[tk]:6s}' -> {vals_lbl[top_v]:3s} "
+                f"(conf: {100.0*top_c/len(vl):5.1f}%, n={len(vl)})"
+            )
+
+    # Engineer status ping distribution
+    print("\n[Engineer Status Pings]")
+    eng_stats = defaultdict(lambda: [0, 0.0, 0])  # [count, energy_sum, both_sw_count]
+    for st in all_steps:
+        both_sw = int(st["sw"][0] and st["sw"][1])
+        for ai in range(2):
+            em = st["e_msg"][ai]
+            eng_stats[em][0] += 1
+            eng_stats[em][1] += st["en"][ai]
+            eng_stats[em][2] += both_sw
+    total_epings = max(1, 2 * len(all_steps))
+    for em, (cnt, en_sum, bsw_sum) in sorted(eng_stats.items(), key=lambda p: -p[1][0]):
+        print(
+            f"  '{eng_vocab[em]:4s}': {100.0*cnt/total_epings:5.1f}% "
+            f"(avg En={en_sum/cnt:.2f}, both_sw={100.0*bsw_sum/cnt:4.1f}%, n={cnt})"
+        )
+
+    # Per-topology win rate and failure breakdown
+    print("\nWin rate & failure breakdown by relation topology:")
     for ti, tname in enumerate(TOPO_NAMES):
         sub = [e for e in episodes if e["topo"] == ti]
         if sub:
-            wr = 100.0 * sum(1 for e in sub if e["win"]) / len(sub)
-            print(f"  {tname:4s} ({scout_vocab[ti+1]:3s}): {wr:5.1f}%  (n={len(sub)})")
+            n_s = len(sub)
+            wr = 100.0 * sum(1 for e in sub if e["win"]) / n_s
+            sc = 100.0 * sum(1 for e in sub if e["sc"]) / n_s
+            wc = 100.0 * sum(1 for e in sub if e["wc"]) / n_s
+            rd = 100.0 * sum(1 for e in sub if e["red"]) / n_s
+            bt = 100.0 * sum(1 for e in sub if e["bat"]) / n_s
+            to = 100.0 * sum(1 for e in sub if e["to"]) / n_s
+            bsw = 100.0 * sum(1 for e in sub if e["both_sw"]) / n_s
+            east = 100.0 * sum(1 for e in sub if e["max_x"] > 8) / n_s
+            avg_mx = sum(e["max_x"] for e in sub) / n_s
+            avg_len = sum(len(e["steps"]) for e in sub) / n_s
+            print(
+                f"  {tname:4s} ({scout_vocab[ti+1]:3s}): Win={wr:5.1f}% | "
+                f"SC={sc:4.1f}% WC={wc:4.1f}% Red={rd:4.1f}% Bat={bt:4.1f}% TO={to:4.1f}% | "
+                f"BothSw={bsw:5.1f}% East={east:5.1f}% maxX={avg_mx:4.1f} len={avg_len:4.1f} (n={n_s})"
+            )
 
 
 def render_ma16_step(st: Dict, idx: int, scout_vocab: List[str], eng_vocab: List[str]):

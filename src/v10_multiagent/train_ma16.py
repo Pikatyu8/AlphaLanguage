@@ -17,7 +17,6 @@ from src.v10_multiagent.agents_ma16 import (
 )
 from src.v10_multiagent.env_ma16 import MultiAgentStation16
 
-
 def save_ma16_ckpt(scout: ScoutAgent, engineer: EngineerAgent, path: str):
     parent = os.path.dirname(path)
     if parent:
@@ -32,7 +31,6 @@ def save_ma16_ckpt(scout: ScoutAgent, engineer: EngineerAgent, path: str):
     )
     print(f"Saved model binary to '{path}'")
 
-
 def load_ma16_ckpt(
     cfg: MultiAgent16Config, device: torch.device, path: str
 ) -> Tuple[ScoutAgent, EngineerAgent]:
@@ -43,7 +41,6 @@ def load_ma16_ckpt(
     engineer.load_state_dict(payload["engineer"])
     print(f"Loaded model binary from '{path}'")
     return scout, engineer
-
 
 def train_ma16(
     cfg: MultiAgent16Config, device: torch.device
@@ -69,13 +66,15 @@ def train_ma16(
     mode_str = "ANCHORED (una/ura/usa/uta)" if cfg.anchor_wiki_arity else "PURE EMERGENT"
     print(f"Training Multi-Agent 16x16 Survival PPO ({B} envs on {device}, {mode_str})\n")
     print(
-        f"{'Update':<10} | {'Win':<7} | {'ShortC':<7} | {'WrongC':<7} | "
-        f"{'RedHit':<7} | {'NoBat':<6} | {'Talk%':<6} | {'FPS':<6} | {'Time'}"
+        f"{'Update':<9} | {'Win':<6} | {'1:1':<5} | {'1:N':<5} | {'N:1':<5} | {'N:M':<5} | "
+        f"{'SC':<5} | {'WC':<5} | {'Red':<5} | {'Bat':<4} | {'Curr':<4} | {'Talk':<5} | {'FPS':<6} | {'Time'}"
     )
-    print("-" * 86)
+    print("-" * 109)
 
     t0 = time.time()
     r_win = r_sc = r_wc = r_red = r_bat = r_eps = 0
+    r_tw = [0, 0, 0, 0]
+    r_tn = [0, 0, 0, 0]
     ema_win = 0.0
     compress_on = False
 
@@ -83,10 +82,21 @@ def train_ma16(
         frac = (update - 1) / max(1, cfg.total_updates - 1)
         ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
 
-        if not compress_on and ema_win >= cfg.compress_success_gate:
-            compress_on = True
-        elif compress_on and ema_win < cfg.compress_success_gate - 0.06:
-            compress_on = False
+        # Smoothly phase out East warm-start curriculum by 50% of training
+        if frac < 0.25:
+            env.curriculum_east_prob = 0.65
+        elif frac < 0.50:
+            env.curriculum_east_prob = 0.65 * (1.0 - (frac - 0.25) / 0.25)
+        else:
+            env.curriculum_east_prob = 0.0
+
+        if env.curriculum_east_prob == 0.0:
+            if not compress_on and ema_win >= cfg.compress_success_gate:
+                compress_on = True
+                print(f"[Thermostat] Compression ON at update {update} (EMA Win={ema_win*100:.1f}%)")
+            elif compress_on and ema_win < cfg.compress_success_gate - 0.06:
+                compress_on = False
+                print(f"[Thermostat] Compression OFF at update {update} (EMA Win={ema_win*100:.1f}%)")
         speech_cost = cfg.speech_cost_max if compress_on else 0.0
 
         buf_sobs = torch.zeros((T, B, SCOUT_OBS_DIM), device=device)
@@ -111,36 +121,46 @@ def train_ma16(
         with torch.no_grad():
             for t in range(T):
                 s_obs = env.get_scout_obs(prev_emsg)
-                e0_obs = env.get_engineer_obs(0)
-                e1_obs = env.get_engineer_obs(1)
+                e_obs_pair = torch.stack(
+                    [env.get_engineer_obs(0), env.get_engineer_obs(1)], dim=1
+                )
                 c_obs = env.get_critic_obs(s_obs)
 
                 s_toks, lp_s, _, _, _ = scout(s_obs)
-                a0, m0, lp0, _, _, h0_n = engineer(e0_obs, s_toks, prev_act[:, 0], h_e[:, 0])
-                a1, m1, lp1, _, _, h1_n = engineer(e1_obs, s_toks, prev_act[:, 1], h_e[:, 1])
+                s_toks_pair = s_toks.unsqueeze(1).expand(B, 2, cfg.scout_msg_len)
+                acts_2, emsgs_2, lp_e_2, _, _, h_next_2 = engineer(
+                    e_obs_pair.reshape(B * 2, ENG_OBS_DIM),
+                    s_toks_pair.reshape(B * 2, cfg.scout_msg_len),
+                    prev_act.reshape(B * 2),
+                    h_e.reshape(B * 2, cfg.hidden_dim),
+                )
                 val = critic(c_obs)
 
-                acts = torch.stack([a0, a1], dim=-1)
-                emsgs = torch.stack([m0, m1], dim=-1)
+                acts = acts_2.view(B, 2)
+                emsgs = emsgs_2.view(B, 2)
+                lp_e = lp_e_2.view(B, 2).sum(dim=-1)
+                h_next = h_next_2.view(B, 2, cfg.hidden_dim)
+
                 spoken = (s_toks != 0).sum(dim=-1) + (emsgs != 0).sum(dim=-1)
                 rew, done, info = env.step(acts, spoken, speech_cost)
 
                 buf_sobs[t] = s_obs
-                buf_eobs[t, :, 0] = e0_obs
-                buf_eobs[t, :, 1] = e1_obs
+                buf_eobs[t] = e_obs_pair
                 buf_cobs[t] = c_obs
                 buf_topo[t] = info["topo"]
                 buf_pa[t] = prev_act
                 buf_stok[t] = s_toks
                 buf_acts[t] = acts
                 buf_emsg[t] = emsgs
-                buf_logp[t] = lp_s + lp0 + lp1
+                buf_logp[t] = lp_s + lp_e
                 buf_vals[t] = val
                 buf_rews[t] = rew
                 buf_dones[t] = done
 
                 if done.any():
-                    wc = int(info["win"].sum().item())
+                    d_win = info["win"][done]
+                    d_topo = info["topo"][done]
+                    wc = int(d_win.sum().item())
                     dc = int(done.sum().item())
                     u_win += wc
                     u_eps += dc
@@ -150,8 +170,12 @@ def train_ma16(
                     r_red += int(info["hit_red"].sum().item())
                     r_bat += int(info["battery_dead"].sum().item())
                     r_eps += dc
+                    for ti in range(4):
+                        tm = d_topo == ti
+                        if tm.any():
+                            r_tw[ti] += int(d_win[tm].sum().item())
+                            r_tn[ti] += int(tm.sum().item())
 
-                h_next = torch.stack([h0_n, h1_n], dim=1)
                 d_mask = done.view(B, 1, 1)
                 h_e = torch.where(d_mask, torch.zeros_like(h_next), h_next)
                 prev_act = torch.where(done.unsqueeze(-1), torch.full_like(acts, 4), acts)
@@ -180,44 +204,37 @@ def train_ma16(
             for start in range(0, B, mb_envs):
                 mb = perm_b[start : start + mb_envs]
                 mb_sz = mb.numel()
+                mb_2 = mb_sz * 2
 
                 sobs_mb = buf_sobs[:, mb].reshape(T * mb_sz, SCOUT_OBS_DIM)
                 cobs_mb = buf_cobs[:, mb].reshape(T * mb_sz, CRITIC_OBS_DIM)
-                stok_mb = buf_stok[:, mb].reshape(T * mb_sz, cfg.scout_msg_len)
+                stok_flat = buf_stok[:, mb].reshape(T * mb_sz, cfg.scout_msg_len)
                 topo_mb = buf_topo[:, mb].reshape(T * mb_sz)
 
-                _, lp_s_new, ent_s, logits0, (ps0, ps1) = scout(sobs_mb, actions_tok=stok_mb)
+                _, lp_s_new, ent_s, logits0, (ps0, ps1) = scout(sobs_mb, actions_tok=stok_flat)
                 vals_new = critic(cobs_mb).view(T, mb_sz)
 
-                h_c0 = h_init[mb, 0]
-                h_c1 = h_init[mb, 1]
-                lp_e_list = []
-                ent_e_list = []
-                for t in range(T):
-                    _, _, lp0_t, e0_t, _, h0_t = engineer(
-                        buf_eobs[t, mb, 0],
-                        buf_stok[t, mb],
-                        buf_pa[t, mb, 0],
-                        h_c0,
-                        act_taken=buf_acts[t, mb, 0],
-                        msg_taken=buf_emsg[t, mb, 0],
-                    )
-                    _, _, lp1_t, e1_t, _, h1_t = engineer(
-                        buf_eobs[t, mb, 1],
-                        buf_stok[t, mb],
-                        buf_pa[t, mb, 1],
-                        h_c1,
-                        act_taken=buf_acts[t, mb, 1],
-                        msg_taken=buf_emsg[t, mb, 1],
-                    )
-                    lp_e_list.append(lp0_t + lp1_t)
-                    ent_e_list.append(e0_t + e1_t)
-                    dm = buf_dones[t, mb].unsqueeze(-1)
-                    h_c0 = torch.where(dm, torch.zeros_like(h0_t), h0_t)
-                    h_c1 = torch.where(dm, torch.zeros_like(h1_t), h1_t)
+                stok_pair = (
+                    buf_stok[:, mb]
+                    .unsqueeze(2)
+                    .expand(T, mb_sz, 2, cfg.scout_msg_len)
+                    .reshape(T, mb_2, cfg.scout_msg_len)
+                )
+                dones_pair = (
+                    buf_dones[:, mb].unsqueeze(-1).expand(T, mb_sz, 2).reshape(T, mb_2)
+                )
+                lp_e_seq, ent_e_seq = engineer.forward_sequence(
+                    buf_eobs[:, mb].reshape(T, mb_2, ENG_OBS_DIM),
+                    stok_pair,
+                    buf_pa[:, mb].reshape(T, mb_2),
+                    h_init[mb].reshape(mb_2, cfg.hidden_dim),
+                    dones_pair,
+                    buf_acts[:, mb].reshape(T, mb_2),
+                    buf_emsg[:, mb].reshape(T, mb_2),
+                )
 
-                lp_new = lp_s_new.view(T, mb_sz) + torch.stack(lp_e_list, dim=0)
-                ent_tot = ent_s.view(T, mb_sz).mean() + torch.stack(ent_e_list, dim=0).mean()
+                lp_new = lp_s_new.view(T, mb_sz) + lp_e_seq.view(T, mb_sz, 2).sum(dim=-1)
+                ent_tot = ent_s.view(T, mb_sz).mean() + ent_e_seq.view(T, mb_sz, 2).sum(dim=-1).mean()
 
                 adv_mb = adv[:, mb]
                 adv_mb = (adv_mb - adv_mb.mean()) / (adv_mb.std() + 1e-8)
@@ -245,13 +262,20 @@ def train_ma16(
             fps = int((update * B * T) / max(el, 1e-6))
             talk_pct = 100.0 * (buf_stok != 0).any(dim=-1).float().mean().item()
             den = max(1, r_eps)
+            t_strs = [
+                f"{100.0*r_tw[ti]/r_tn[ti]:4.0f}%" if r_tn[ti] > 0 else "   - "
+                for ti in range(4)
+            ]
             print(
-                f"{f'{update}/{cfg.total_updates}':<10} | {100.0*r_win/den:5.1f}%  | "
-                f"{100.0*r_sc/den:5.1f}%  | {100.0*r_wc/den:5.1f}%  | "
-                f"{100.0*r_red/den:5.1f}%  | {100.0*r_bat/den:4.1f}%  | "
-                f"{talk_pct:4.1f}%  | {fps:6d} | {el:5.1f}s"
+                f"{f'{update}/{cfg.total_updates}':<9} | {100.0*r_win/den:5.1f}% | "
+                f"{t_strs[0]} | {t_strs[1]} | {t_strs[2]} | {t_strs[3]} | "
+                f"{100.0*r_sc/den:4.1f}% | {100.0*r_wc/den:4.1f}% | "
+                f"{100.0*r_red/den:4.1f}% | {100.0*r_bat/den:3.1f}% | "
+                f"{env.curriculum_east_prob:4.2f} | {talk_pct:4.0f}% | {fps:6d} | {el:5.1f}s"
             )
             r_win = r_sc = r_wc = r_red = r_bat = r_eps = 0
+            r_tw = [0, 0, 0, 0]
+            r_tn = [0, 0, 0, 0]
 
     save_ma16_ckpt(scout, engineer, cfg.ckpt_path)
     return scout, engineer

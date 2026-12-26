@@ -335,7 +335,7 @@ class MultiAgent16Config:
     eng_vocab_size: int = 5
 
     # PPO hyperparameters
-    total_updates: int = 280
+    total_updates: int = 360
     ppo_epochs: int = 3
     num_minibatches: int = 4
     lr: float = 3.5e-4
@@ -350,7 +350,7 @@ class MultiAgent16Config:
     # Set False to test 100% unanchored emergent discovery
     anchor_wiki_arity: bool = True
     anchor_coef: float = 0.30
-    compress_success_gate: float = 0.72
+    compress_success_gate: float = 0.85
     speech_cost_max: float = 0.004
 
     ckpt_path: str = "bin/alpha_ma16.bin"

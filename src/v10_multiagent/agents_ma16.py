@@ -109,6 +109,35 @@ class EngineerAgent(nn.Module):
 
         return act, msg, da.log_prob(act) + dm.log_prob(msg), da.entropy() + dm.entropy(), dm.probs, h_next
 
+    def forward_sequence(
+        self,
+        eng_obs: torch.Tensor,     # [T, N, ENG_OBS_DIM]
+        scout_toks: torch.Tensor,  # [T, N, scout_msg_len]
+        prev_act: torch.Tensor,    # [T, N]
+        h_init: torch.Tensor,      # [N, H]
+        dones: torch.Tensor,       # [T, N] bool
+        act_taken: torch.Tensor,   # [T, N]
+        msg_taken: torch.Tensor,   # [T, N]
+    ) -> Tuple[torch.Tensor, torch.Tensor]:
+        T, N, _ = eng_obs.shape
+        s_flat = self.s_emb(scout_toks).reshape(T, N, -1)
+        pa_oh = torch.nn.functional.one_hot(prev_act, num_classes=5).float()
+        x = torch.cat([eng_obs, s_flat, pa_oh], dim=-1)
+
+        h = h_init
+        zeros = torch.zeros_like(h_init)
+        h_list = []
+        for t in range(T):
+            h = self.gru(x[t], h)
+            h_list.append(h)
+            h = torch.where(dones[t].unsqueeze(-1), zeros, h)
+
+        feat = self.norm(torch.stack(h_list, dim=0))
+        da = Categorical(logits=self.act_head(feat))
+        dm = Categorical(logits=self.msg_head(feat))
+        logp = da.log_prob(act_taken) + dm.log_prob(msg_taken)
+        ent = da.entropy() + dm.entropy()
+        return logp, ent
 
 class CentralCriticMA16(nn.Module):
     def __init__(self, cfg: MultiAgent16Config):

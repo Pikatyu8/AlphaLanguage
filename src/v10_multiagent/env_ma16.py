@@ -10,7 +10,6 @@ from src.v9_lexicon2k.grammar import GRAMMAR_MARKERS
 
 TOPO_NAMES = ["1:1", "1:N", "N:1", "N:M"]
 
-
 def build_ma16_vocab() -> Tuple[List[str], List[str]]:
     # Pull actual words for core/gate/repair from agent_wiki/lexicon_2k.json if available
     lcfg = Lexicon2KConfig()
@@ -44,7 +43,6 @@ def build_ma16_vocab() -> Tuple[List[str], List[str]]:
     ]
     return scout_vocab, eng_vocab
 
-
 class MultiAgentStation16:
     fwd_vecs: torch.Tensor
     right_vecs: torch.Tensor
@@ -52,6 +50,7 @@ class MultiAgentStation16:
     core_pos: torch.Tensor
     chg_pos: torch.Tensor
     walls: torch.Tensor
+    target_bfs: torch.Tensor
     gate_phase: torch.Tensor
     topo: torch.Tensor          # 0=1:1, 1=1:N, 2=N:1, 3=N:M
     adj: torch.Tensor           # [B, 2, 2] wiring matrix (Switches x Cores)
@@ -64,6 +63,7 @@ class MultiAgentStation16:
     energy: torch.Tensor        # [B, 2]
     steps: torch.Tensor
     prev_team_dist: torch.Tensor
+    curriculum_east_prob: float
 
     def __init__(
         self,
@@ -96,6 +96,7 @@ class MultiAgentStation16:
         for gy, gx in [(3, 8), (4, 8), (11, 8), (12, 8), (8, 3), (8, 4), (8, 11), (8, 12)]:
             base_w[gy, gx] = False
         self.walls = base_w.unsqueeze(0).expand(self.B, -1, -1).contiguous()
+        self.target_bfs = self._build_static_target_bfs(base_w)
 
         self.gate_phase = torch.zeros((self.B, 2), dtype=torch.long, device=device)  # 0=N/S, 1=W/E
         self.topo = torch.zeros((self.B,), dtype=torch.long, device=device)
@@ -109,8 +110,26 @@ class MultiAgentStation16:
         self.energy = torch.ones((self.B, 2), device=device)
         self.steps = torch.zeros((self.B,), dtype=torch.long, device=device)
         self.prev_team_dist = torch.zeros((self.B,), device=device)
+        # 0.0 during evaluation; raised early in PPO to teach N:1 / N:M East core phase
+        self.curriculum_east_prob = 0.0
 
         self.reset_all()
+
+    def _build_static_target_bfs(self, base_w: torch.Tensor) -> torch.Tensor:
+        # Precompute exact wall- and airlock-aware shortest distances to [S0, S1, C0, C1]
+        passable = (~base_w).unsqueeze(0)
+        dist = torch.full((4, self.G, self.G), 99.0, device=self.device)
+        pts = torch.cat([self.sw_pos, self.core_pos], dim=0)
+        for k in range(4):
+            dist[k, pts[k, 0], pts[k, 1]] = 0.0
+        for _ in range(32):
+            up = F.pad(dist[:, :-1, :], (0, 0, 1, 0), value=99.0)
+            down = F.pad(dist[:, 1:, :], (0, 0, 0, 1), value=99.0)
+            left = F.pad(dist[:, :, :-1], (1, 0, 0, 0), value=99.0)
+            right = F.pad(dist[:, :, 1:], (0, 1, 0, 0), value=99.0)
+            nbr = torch.minimum(torch.minimum(up, down), torch.minimum(left, right)) + 1.0
+            dist = torch.where(passable, torch.minimum(dist, nbr), 99.0)
+        return dist
 
     @staticmethod
     def phase_to_is_red(phase: torch.Tensor) -> torch.Tensor:
@@ -121,20 +140,18 @@ class MultiAgentStation16:
         self.reset_envs(torch.ones((self.B,), dtype=torch.bool, device=self.device))
 
     def _compute_team_dist(self) -> torch.Tensor:
-        # Dense room-aware heuristic: sum over remaining objectives of distance from nearest engineer
-        a0 = self.agent_pos[:, 0].float()  # [B, 2]
-        a1 = self.agent_pos[:, 1].float()  # [B, 2]
+        # Exact room/airlock-aware BFS distance from nearest engineer to remaining objectives
+        p0y, p0x = self.agent_pos[:, 0, 0], self.agent_pos[:, 0, 1]
+        p1y, p1x = self.agent_pos[:, 1, 0], self.agent_pos[:, 1, 1]
 
-        def d_min(pt: torch.Tensor) -> torch.Tensor:
-            p = pt.unsqueeze(0).float()
-            d0 = (a0 - p).abs().sum(dim=-1)
-            d1 = (a1 - p).abs().sum(dim=-1)
-            return torch.minimum(d0, d1)
+        def d_min(target_idx: int) -> torch.Tensor:
+            dm = self.target_bfs[target_idx]
+            return torch.minimum(dm[p0y, p0x], dm[p1y, p1x])
 
-        ds0 = d_min(self.sw_pos[0])
-        ds1 = d_min(self.sw_pos[1])
-        dc0 = d_min(self.core_pos[0])
-        dc1 = d_min(self.core_pos[1])
+        ds0 = d_min(0)
+        ds1 = d_min(1)
+        dc0 = d_min(2)
+        dc1 = d_min(3)
 
         sw_need0 = (
             ((self.topo == 0) | (self.topo == 2) | (self.topo == 3)) & (~self.sw_on[:, 0])
@@ -214,6 +231,25 @@ class MultiAgentStation16:
         self.target_core[idx] = tgt_c
         self.sw_on[idx] = False
         self.core_on[idx] = False
+
+        if self.curriculum_east_prob > 0.0:
+            use_east = ((topo == 2) | (topo == 3)) & (
+                torch.rand((K,), device=self.device) < self.curriculum_east_prob
+            )
+            if use_east.any():
+                # Warm-start N:1 / N:M right before East airlocks with switches already ON
+                ey0 = torch.randint(3, 5, (K,), device=self.device)
+                ex0 = torch.randint(6, 8, (K,), device=self.device)
+                ey1 = torch.randint(11, 13, (K,), device=self.device)
+                ex1 = torch.randint(6, 8, (K,), device=self.device)
+                e_pos = torch.zeros_like(apos)
+                e_pos[:, 0, 0] = torch.where(swap, ey1, ey0)
+                e_pos[:, 0, 1] = torch.where(swap, ex1, ex0)
+                e_pos[:, 1, 0] = torch.where(swap, ey0, ey1)
+                e_pos[:, 1, 1] = torch.where(swap, ex0, ex1)
+                apos = torch.where(use_east.view(K, 1, 1), e_pos, apos)
+                self.sw_on[idx[use_east]] = True
+
         self.agent_pos[idx] = apos
         self.agent_dir[idx] = torch.randint(0, 4, (K, 2), device=self.device)
         self.energy[idx] = 1.0
@@ -298,6 +334,7 @@ class MultiAgentStation16:
         # actions: [B, 2] -> 0=Left, 1=Forward, 2=Right, 3=Wait
         b_idx = torch.arange(self.B, device=self.device)
         gate_red = self.phase_to_is_red(self.gate_phase)
+        prev_both_sw = self.sw_on[:, 0] & self.sw_on[:, 1]
 
         hit_wall_cnt = torch.zeros((self.B,), device=self.device)
         hit_red = torch.zeros((self.B,), dtype=torch.bool, device=self.device)
@@ -372,6 +409,10 @@ class MultiAgentStation16:
         self.steps = self.steps + 1
         battery_dead = (self.energy[:, 0] <= 0.0) | (self.energy[:, 1] <= 0.0)
 
+        now_both_sw = self.sw_on[:, 0] & self.sw_on[:, 1]
+        # Avoid discontinuous negative shaping jump when core objectives unlock in N:1 / N:M
+        phase_flip = (~prev_both_sw) & now_both_sw & ((self.topo == 2) | (self.topo == 3))
+
         win_0 = (self.topo == 0) & self.sw_on[:, 0] & self.sw_on[:, 1]
         win_1 = (self.topo == 1) & self.sw_on[b_idx, self.master_sw] & (~short_circuit)
         win_2 = (self.topo == 2) & self.sw_on[:, 0] & self.sw_on[:, 1] & self.core_on[b_idx, self.target_core]
@@ -383,7 +424,11 @@ class MultiAgentStation16:
         done = win | fail | timeout
 
         curr_dist = self._compute_team_dist()
-        shaping = torch.where(done, torch.zeros_like(curr_dist), 0.14 * (self.prev_team_dist - curr_dist))
+        shaping = torch.where(
+            done | phase_flip,
+            torch.zeros_like(curr_dist),
+            0.14 * (self.prev_team_dist - curr_dist),
+        )
         self.prev_team_dist = curr_dist
 
         reward = (
@@ -406,6 +451,7 @@ class MultiAgentStation16:
             "hit_red": hit_red,
             "battery_dead": battery_dead,
             "timeout": timeout,
+            "both_sw": now_both_sw,
             "topo": self.topo.clone(),
         }
 
