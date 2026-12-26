@@ -176,10 +176,10 @@ def train_tactical_ppo(
             env.curriculum_prob = 0.0
         else:
             ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
-            if update <= 120:
+            if update <= 60:
                 env.curriculum_prob = 0.50
-            elif update <= 280:
-                env.curriculum_prob = 0.50 * (1.0 - (update - 120) / 160.0)
+            elif update <= 120:
+                env.curriculum_prob = 0.50 * (1.0 - (update - 60) / 60.0)
             else:
                 env.curriculum_prob = 0.0
 

@@ -21,16 +21,17 @@ NUM_TAC_ACTIONS = 4 + len(TACTICAL_ACTIONS)  # 0..3 move/wait, 4..9 tool actions
 
 def compute_tactical_obs_dim() -> int:
     # decoded: arity(4)+haz(3) + 3*(6+6+6+6+6) = 97
-    # self: role(2)+en(1)+pos(2)+gates(3)+front(3) + rel(patrols=4,chg=4,other=2)
-    #       + stand_ready(1)+stand_tool(6)+rel_best_ready(2) = 30
+    # self: role(2)+en(1)+pos(2)+gates(3)+walls(front,left,right=3)+front(red,pat=2)
+    #       + rel(patrols=4,chg=4,other=2)+patrol_dx(2)
+    #       + stand_ready(1)+stand_tool(6)+rel_best_ready(2)+nav_ego(2)+nav_dist(1) = 37
     # per shuffled station (4): rel(2)+ent(6)+sig(6)+cond(6)+room(6)+on(1)+done(1)
     #                           + 3*5 matches + ready(1)+req_tool(6) = 50 -> 200
-    return 97 + 30 + 4 * 50  # 327
+    return 97 + 37 + 4 * 50  # 334
 
 
 def compute_tactical_critic_dim() -> int:
     # obs + arity(4) + haz(3) + obj_slot_map(16) + obj_unlocked(4)
-    return compute_tactical_obs_dim() + 27  # 354
+    return compute_tactical_obs_dim() + 27  # 361
 
 
 class TacticalStation20:
@@ -324,7 +325,7 @@ class TacticalStation20:
         return (b0 & gate_red[:, 0]) | (b1 & gate_red[:, 1]) | (b2 & gate_red[:, 2])
 
     def get_obs(self) -> Tuple[torch.Tensor, torch.Tensor]:
-        # Returns (eng_obs [B, 2, 327], critic_obs [B, 2, 354])
+        # Returns (eng_obs [B, 2, 334], critic_obs [B, 2, 361])
         b_idx = torch.arange(self.B, device=self.device)
         gate_red = self._gate_is_red()
         p0, p1 = self._patrol_positions()
@@ -411,6 +412,24 @@ class TacticalStation20:
         ready_all = torch.cat(ready_list, dim=1)   # [B, 4]
         req_all = torch.stack(req_list, dim=1)     # [B, 4, 6]
 
+        # Role-deconflicted target assignment using static wall-only BFS + belief ready_all
+        # (zero GT leak: blinded when mute_brief=True since ready_all == 0)
+        d_mat: List[torch.Tensor] = []
+        for ai in range(2):
+            py_e = self.agent_pos[:, ai, 0:1].expand(self.B, 4)
+            px_e = self.agent_pos[:, ai, 1:2].expand(self.B, 4)
+            d_mat.append(self.all_pairs_bfs[shuf_pos[:, :, 0], shuf_pos[:, :, 1], py_e, px_e])
+
+        target_si_0 = (ready_all * 100.0 - d_mat[0]).argmax(dim=-1)
+        num_ready = (ready_all > 0.5).sum(dim=-1)
+        pen_0 = (
+            F.one_hot(target_si_0, num_classes=4).float()
+            * (num_ready >= 2).float().unsqueeze(-1)
+            * 50.0
+        )
+        target_si_1 = (ready_all * 100.0 - d_mat[1] - pen_0).argmax(dim=-1)
+        assigned_si = [target_si_0, target_si_1]
+
         # Critic-only ground-truth mapping (shuffled slot -> one-hot [O1, O2, O3, Decoy])
         slot_map = F.one_hot(self.obj_perm, num_classes=4).float().reshape(self.B, 16)
         c_extra = torch.cat(
@@ -431,16 +450,21 @@ class TacticalStation20:
             role_oh[:, ai] = 1.0
 
             fwd = self.fwd_vecs[self.agent_dir[:, ai]]
+            right_v = self.right_vecs[self.agent_dir[:, ai]]
             fpos = self.agent_pos[:, ai] + fwd
+            rpos = self.agent_pos[:, ai] + right_v
+            lpos = self.agent_pos[:, ai] - right_v
             fy, fx = fpos[:, 0], fpos[:, 1]
             front_wall = self.walls[b_idx, fy, fx].float().unsqueeze(-1)
+            left_wall = self.walls[b_idx, lpos[:, 0], lpos[:, 1]].float().unsqueeze(-1)
+            right_wall = self.walls[b_idx, rpos[:, 0], rpos[:, 1]].float().unsqueeze(-1)
             front_red = self._is_gate_red_at(fy, fx, gate_red).float().unsqueeze(-1)
             front_pat = (
                 ((fy == p0[:, 0]) & (fx == p0[:, 1]))
                 | ((fy == p1[:, 0]) & (fx == p1[:, 1]))
             ).float().unsqueeze(-1)
 
-            # Standing-on summary & closest believed-ready direction (purely from dp)
+            # Standing-on summary & static-floorplan compass toward assigned believed-ready target
             on_st_all = (
                 (self.agent_pos[:, ai, 0:1] == shuf_pos[:, :, 0])
                 & (self.agent_pos[:, ai, 1:2] == shuf_pos[:, :, 1])
@@ -449,12 +473,37 @@ class TacticalStation20:
             stand_ready = stand_w.sum(dim=1).clamp(0.0, 1.0)             # [B, 1]
             stand_tool = (stand_w * req_all).sum(dim=1).clamp(0.0, 1.0)  # [B, 6]
 
-            dy_all = shuf_pos[:, :, 0] - self.agent_pos[:, ai, 0:1]
-            dx_all = shuf_pos[:, :, 1] - self.agent_pos[:, ai, 1:2]
-            mdist_all = (dy_all.abs() + dx_all.abs()).float()
-            best_si = (ready_all * 100.0 - mdist_all).argmax(dim=-1)
-            has_ready = (ready_all.max(dim=-1).values > 0.5).float().unsqueeze(-1)
+            best_si = assigned_si[ai]
+            has_ready = (ready_all[b_idx, best_si] > 0.5).float().unsqueeze(-1)
+            cur_d = d_mat[ai][b_idx, best_si]
+            not_on_tgt = (cur_d > 0.5).float().unsqueeze(-1)
             rel_best_ready = self._rel_ego(ai, shuf_pos[b_idx, best_si]) * has_ready
+
+            ty_b = shuf_pos[b_idx, best_si, 0]
+            tx_b = shuf_pos[b_idx, best_si, 1]
+            py_b = self.agent_pos[:, ai, 0]
+            px_b = self.agent_pos[:, ai, 1]
+            nbr_d = torch.stack(
+                [
+                    self.all_pairs_bfs[ty_b, tx_b, py_b - 1, px_b],  # 0: N
+                    self.all_pairs_bfs[ty_b, tx_b, py_b, px_b + 1],  # 1: E
+                    self.all_pairs_bfs[ty_b, tx_b, py_b + 1, px_b],  # 2: S
+                    self.all_pairs_bfs[ty_b, tx_b, py_b, px_b - 1],  # 3: W
+                ],
+                dim=-1,
+            )
+            step_v = self.fwd_vecs[nbr_d.argmin(dim=-1)].float()
+            fwd_f = fwd.float()
+            right_f = right_v.float()
+            nav_ego = (
+                torch.stack(
+                    [(step_v * fwd_f).sum(dim=-1), (step_v * right_f).sum(dim=-1)],
+                    dim=-1,
+                )
+                * has_ready
+                * not_on_tgt
+            )
+            nav_dist = (cur_d / 30.0).unsqueeze(-1) * has_ready
 
             self_vec = torch.cat(
                 [
@@ -463,6 +512,8 @@ class TacticalStation20:
                     self.agent_pos[:, ai].float() / 19.0,
                     gate_red.float(),
                     front_wall,
+                    left_wall,
+                    right_wall,
                     front_red,
                     front_pat,
                     self._rel_ego(ai, p0),
@@ -470,12 +521,15 @@ class TacticalStation20:
                     self._rel_ego(ai, self.chg_pos[0]),
                     self._rel_ego(ai, self.chg_pos[1]),
                     self._rel_ego(ai, self.agent_pos[:, other]),
+                    self.patrol_dx.float(),
                     stand_ready,
                     stand_tool,
                     rel_best_ready,
+                    nav_ego,
+                    nav_dist,
                 ],
                 dim=-1,
-            )  # 30 floats
+            )  # 37 floats
 
             st_feats = []
             for si in range(4):

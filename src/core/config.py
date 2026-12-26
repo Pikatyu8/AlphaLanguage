@@ -417,7 +417,7 @@ class TacticalConfig:
     listener_lr: float = 1e-3
 
     # Stage 2: Multi-Agent Tactical PPO
-    ppo_updates: int = 520
+    ppo_updates: int = 280
     ppo_epochs: int = 3
     ppo_minibatches: int = 4
     ppo_lr: float = 3.5e-4
