@@ -47,6 +47,7 @@ from src.v9_lexicon2k.cli_2k import run_lex2k_mode
 from src.v10_multiagent.replay_ma16 import run_ma16_mode
 from src.v11_ambient.cli_ambient import run_ambient_mode
 from src.v12_ambient_world.cli_world import run_ambient_world_mode
+from src.v8_trainer.trainer_ambient import run_trainer_ambient_mode
 from src.v13_discourse.cli_discourse import run_discourse_mode
 
 
@@ -218,7 +219,7 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
+        choices=["ambient-trainer", "discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
         default="ambient",
         help="Experiment mode",
     )
@@ -242,7 +243,9 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "discourse":
+    if args.mode == "ambient-trainer":
+        run_trainer_ambient_mode()
+    elif args.mode == "discourse":
         run_discourse_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "world":
         run_ambient_world_mode(device, args.ckpt)
