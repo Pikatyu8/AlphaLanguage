@@ -3,6 +3,7 @@ from typing import Dict, List
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import TrafficWorldConfig
 from src.core.metrics import mutual_info
 from src.v3_traffic.agents_traffic import TrafficReceiver, TrafficSender
@@ -289,6 +290,11 @@ def replay_traffic_session(
     print("4 - Reprint evaluation & two-way lexicon")
     print("q - Quit")
     print("=" * 78)
+
+    notify_ready(
+        "AlphaLanguage - Traffic Ready",
+        f"Ready for command input.\nSuccess: {100.0 * len(succ_eps) / max(1, len(episodes)):.1f}%",
+    )
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / 4 / q]: ").strip().lower()

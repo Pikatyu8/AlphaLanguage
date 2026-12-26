@@ -4,6 +4,7 @@ from typing import Dict, List
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import AmbientConfig
 from src.core.metrics import compute_macro_f1, compute_mcc
 from src.v9_lexicon2k.grammar import encode_phrase_syllables
@@ -201,6 +202,8 @@ def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
     print("t       - Re-run 500-world zero-shot benchmark (S1 Full vs S2 Ellipsis)")
     print("x       - Quit")
     print("=" * 78)
+
+    notify_ready("AlphaLanguage - World Ready", "Ambient World Explorer ready for command input.")
 
     while True:
         cmd = input("\nCommand [w/s/a/d/q/e/n/t/x]: ").strip().lower()

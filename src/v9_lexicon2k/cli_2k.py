@@ -4,6 +4,7 @@ from typing import Dict, List
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import Lexicon2KConfig
 from src.v9_lexicon2k.build_lexicon import (
     Lex2KEntry,
@@ -126,6 +127,8 @@ def run_lex2k_mode(device: torch.device, eval_only: bool, ckpt_path: str | None)
     print("4 - Reprint grammar marker table")
     print("q - Quit")
     print("=" * 72)
+
+    notify_ready("AlphaLanguage - Lexicon 2K Ready", "2K Lexicon ready for command input.")
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / 4 / q]: ").strip().lower()

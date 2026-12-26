@@ -5,6 +5,7 @@ from typing import Dict, List, Tuple
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import MorphologyConfig
 from src.v4_morphology.agents_morph import MorphReceiver, MorphSender
 from src.v4_morphology.exec_2d import Executor2D, MissionGrid2D, compute_exec_obs_dim
@@ -238,6 +239,11 @@ def replay_morph_session(
     print("3 - Translator: enter 5 attribute IDs, AI translates to AlphaLanguage")
     print("q - Quit")
     print("=" * 76)
+
+    notify_ready(
+        "AlphaLanguage - Morphology Ready",
+        f"Ready for command input.\n2D Success: {100.0 * len(succ_eps) / max(1, len(episodes)):.1f}%",
+    )
 
     while True:
         cmd = input("\nSelect mode [1 / 2 / 3 / q]: ").strip().lower()

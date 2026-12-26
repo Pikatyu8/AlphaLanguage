@@ -135,10 +135,15 @@ def train_tactical_ppo(
     vocab: TacticalVocab,
     cfg: TacticalConfig,
     device: torch.device,
+    init_executor: TacticalExecutor | None = None,
+    resume: bool = False,
+    num_updates: int | None = None,
 ) -> TacticalExecutor:
     env = TacticalStation20(cfg, listener, vocab, device)
-    executor = TacticalExecutor(cfg.hidden_dim).to(device)
-    opt = torch.optim.AdamW(executor.parameters(), lr=cfg.ppo_lr)
+    executor = init_executor if init_executor is not None else TacticalExecutor(cfg.hidden_dim).to(device)
+    lr = cfg.ppo_lr * 0.5 if resume else cfg.ppo_lr
+    total_updates = num_updates if num_updates is not None else cfg.ppo_updates
+    opt = torch.optim.AdamW(executor.parameters(), lr=lr)
 
     B = cfg.num_envs
     T = cfg.max_steps
@@ -146,8 +151,9 @@ def train_tactical_ppo(
     crit_dim = compute_tactical_critic_dim()
     mb_size = (T * B * 2) // cfg.ppo_minibatches
 
+    tag = f"RESUME pure-hardcore, lr={lr:.1e}" if resume else f"fresh, lr={lr:.1e}"
     print(
-        f"\nStage 2: Hardcore 20x20 6-Room Tactical PPO "
+        f"\nStage 2: Hardcore 20x20 6-Room Tactical PPO ({tag}) "
         f"({B} envs, 2 engineers, 10 actions, max_steps={T})\n"
     )
     print(
@@ -160,17 +166,22 @@ def train_tactical_ppo(
     r_win = r_flt = r_red = r_pat = r_bat = r_to = r_eps = 0
     r_aw = [0, 0, 0, 0]
     r_an = [0, 0, 0, 0]
+    best_win = -1.0
+    best_state: Dict[str, torch.Tensor] | None = None
 
-    for update in range(1, cfg.ppo_updates + 1):
-        frac = (update - 1) / max(1, cfg.ppo_updates - 1)
-        ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
-
-        if update <= 120:
-            env.curriculum_prob = 0.50
-        elif update <= 280:
-            env.curriculum_prob = 0.50 * (1.0 - (update - 120) / 160.0)
-        else:
+    for update in range(1, total_updates + 1):
+        frac = (update - 1) / max(1, total_updates - 1)
+        if resume:
+            ent_coef = 0.006 + (0.002 - 0.006) * frac
             env.curriculum_prob = 0.0
+        else:
+            ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
+            if update <= 120:
+                env.curriculum_prob = 0.50
+            elif update <= 280:
+                env.curriculum_prob = 0.50 * (1.0 - (update - 120) / 160.0)
+            else:
+                env.curriculum_prob = 0.0
 
         buf_obs = torch.zeros((T, B, 2, obs_dim), device=device)
         buf_cobs = torch.zeros((T, B, 2, crit_dim), device=device)
@@ -253,16 +264,20 @@ def train_tactical_ppo(
                 torch.nn.utils.clip_grad_norm_(executor.parameters(), 1.0)
                 opt.step()
 
-        if update % 20 == 0 or update == cfg.ppo_updates:
+        if update % 20 == 0 or update == total_updates:
             el = time.time() - t0
             fps = int((update * B * T) / max(el, 1e-6))
             den = max(1, r_eps)
+            win_frac = r_win / den
+            if env.curriculum_prob == 0.0 and r_eps >= 200 and win_frac > best_win:
+                best_win = win_frac
+                best_state = {k: v.detach().cpu().clone() for k, v in executor.state_dict().items()}
             a_strs = [
                 f"{100.0 * r_aw[k] / r_an[k]:4.0f}%" if r_an[k] > 0 else "   - "
                 for k in range(4)
             ]
             print(
-                f"{f'{update}/{cfg.ppo_updates}':<9} | {100.0 * r_win / den:5.1f}% | "
+                f"{f'{update}/{total_updates}':<9} | {100.0 * win_frac:5.1f}% | "
                 f"{a_strs[0]} | {a_strs[1]} | {a_strs[2]} | {a_strs[3]} | "
                 f"{100.0 * r_flt / den:4.1f}% | {100.0 * r_red / den:4.1f}% | "
                 f"{100.0 * r_pat / den:4.1f}% | {100.0 * r_bat / den:3.1f}% | "
@@ -271,6 +286,10 @@ def train_tactical_ppo(
             r_win = r_flt = r_red = r_pat = r_bat = r_to = r_eps = 0
             r_aw = [0, 0, 0, 0]
             r_an = [0, 0, 0, 0]
+
+    if best_state is not None:
+        executor.load_state_dict({k: v.to(device) for k, v in best_state.items()})
+        print(f"Restored best pure-hardcore snapshot (rolling Win={best_win*100:.1f}%)")
 
     save_tactical_ckpt(listener, executor, cfg.ckpt_path)
     return executor
@@ -543,7 +562,12 @@ def run_tactical_briefing_lab(vocab: TacticalVocab | None = None):
             return
 
 
-def run_tactical_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_tactical_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    resume: bool = False,
+):
     cfg = TacticalConfig()
     if ckpt_path is not None:
         cfg.ckpt_path = ckpt_path
@@ -570,6 +594,28 @@ def run_tactical_mode(device: torch.device, eval_only: bool, ckpt_path: str | No
             f"\nListener check ({cfg.eval_briefings} briefings): Exact17={ls['exact17']*100:.1f}% | "
             f"MeanAcc={ls['mean_acc']*100:.1f}% | ToolAcc={ls['tool_acc']*100:.1f}% | "
             f"ArityMCC={ls['arity_mcc']:.3f} | F1={ls['mean_f1']:.3f}"
+        )
+    elif resume:
+        if not os.path.exists(cfg.ckpt_path):
+            raise FileNotFoundError(
+                f"Checkpoint '{cfg.ckpt_path}' not found. Run without --resume first."
+            )
+        listener, executor = load_tactical_ckpt(cfg, device, cfg.ckpt_path)
+        y_ev = sample_tactical_missions(cfg.eval_briefings, device)
+        x_ev, _ = render_tactical_briefings(vocab, y_ev, cfg.max_seq_len, device)
+        ls = evaluate_tactical_listener(listener, x_ev, y_ev, device)
+        print(
+            f"\nListener check ({cfg.eval_briefings} briefings): Exact17={ls['exact17']*100:.1f}% | "
+            f"ToolAcc={ls['tool_acc']*100:.1f}% | ArityMCC={ls['arity_mcc']:.3f} | F1={ls['mean_f1']:.3f}"
+        )
+        executor = train_tactical_ppo(
+            listener,
+            vocab,
+            cfg,
+            device,
+            init_executor=executor,
+            resume=True,
+            num_updates=360,
         )
     else:
         listener = _get_or_train_listener(vocab, cfg, device)

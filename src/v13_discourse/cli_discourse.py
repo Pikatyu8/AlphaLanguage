@@ -4,6 +4,7 @@ from typing import Dict, List
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import AmbientConfig, DiscourseConfig
 from src.v11_ambient.ambient_net import load_ambient_ckpt
 from src.v11_ambient.ambient_vocab import (
@@ -129,6 +130,8 @@ def run_discourse_mode(device: torch.device, eval_only: bool, ckpt_path: str | N
     print("3 - Re-run Grounded + OOD discourse benchmarks")
     print("q - Quit")
     print("=" * 78)
+
+    notify_ready("AlphaLanguage - Discourse Ready", "DiscourseListener ready for command input.")
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / q]: ").strip().lower()

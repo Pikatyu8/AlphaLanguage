@@ -6,6 +6,7 @@ import torch
 from src.v2_grid.agents_2d import Receiver2D, Sender2D
 from src.core.config import World2DConfig
 from src.v2_grid.env_2d import GridWorld2D
+from src.core.alarm import notify_ready
 from src.core.metrics import mutual_info
 
 ACTION_NAMES = ["Turn Left", "Forward", "Turn Right"]
@@ -201,6 +202,11 @@ def replay_session(sender: Sender2D, receiver: Receiver2D, cfg: World2DConfig, d
     print("3 - Reprint decoded dictionary")
     print("q - Quit")
     print("=" * 70)
+
+    notify_ready(
+        "AlphaLanguage - 2D Ready",
+        f"Ready for command input.\nSuccess: {100.0 * len(succ_eps) / max(1, len(episodes)):.1f}%",
+    )
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / q]: ").strip().lower()

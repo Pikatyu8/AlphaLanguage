@@ -241,6 +241,11 @@ def main():
         default=None,
         help="Custom path to saved model binary",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume Stage 2 PPO from saved checkpoint (tactical mode)",
+    )
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -249,7 +254,7 @@ def main():
     elif args.mode == "discourse":
         run_discourse_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "tactical":
-        run_tactical_mode(device, args.eval_only, args.ckpt)
+        run_tactical_mode(device, args.eval_only, args.ckpt, resume=args.resume)
     elif args.mode == "world":
         run_ambient_world_mode(device, args.ckpt)
     elif args.mode == "ambient":
