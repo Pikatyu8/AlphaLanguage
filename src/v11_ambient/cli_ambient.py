@@ -4,6 +4,7 @@ from typing import Dict, List
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import AmbientConfig
 from src.v9_lexicon2k.grammar import GRAMMAR_MARKERS, encode_phrase_syllables
 from src.v11_ambient.ambient_net import (
@@ -200,6 +201,8 @@ def run_ambient_mode(device: torch.device, eval_only: bool, ckpt_path: str | Non
     print("5 - Stress test listener on 1,000 unseen random scenes")
     print("q - Quit")
     print("=" * 78)
+
+    notify_ready("AlphaLanguage - Ambient Ready", "Ambient Descriptions ready for command input.")
 
     while True:
         cmd = input("\nSelect command [1-5 / q]: ").strip().lower()

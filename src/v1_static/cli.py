@@ -6,6 +6,7 @@ import torch
 from src.v1_static.agents import Receiver, Sender
 from src.core.config import Config
 from src.core.metrics import mutual_info
+from src.core.alarm import notify_ready
 from src.v1_static.world import concept_to_str, tokens_to_phonetic
 
 
@@ -60,6 +61,8 @@ def interactive_session(
     print("2 - Translator: you input attributes, AI translates to AlphaLanguage")
     print("q - Quit")
     print("=" * 68)
+
+    notify_ready("AlphaLanguage - v1 Ready", "Static v0.1 ready for command input.")
 
     while True:
         cmd = input("\nSelect mode [1 / 2 / q]: ").strip().lower()

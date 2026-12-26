@@ -4,6 +4,7 @@ from typing import Dict, List, Tuple
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import EpisodicConfig, ReadableConfig
 from src.v6_wiki.cli_wiki import print_wiki
 from src.v7_episodic.env_16 import StationGrid16
@@ -183,6 +184,11 @@ def run_episodic_mode(device: torch.device, eval_only: bool, ckpt_path: str | No
     print("3 - Print current 44-word agent_wiki dictionary")
     print("q - Quit")
     print("=" * 78)
+
+    notify_ready(
+        "AlphaLanguage - Episodic 16x16 Ready",
+        f"Ready for command input.\nSuccess: {100.0 * len(succ_eps) / max(1, len(episodes)):.1f}%",
+    )
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / q]: ").strip().lower()

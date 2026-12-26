@@ -17,6 +17,7 @@ from src.v9_lexicon2k.grammar import (
     parse_syllables,
 )
 from src.v9_lexicon2k.morpheme_net import compose_sentence_words
+from src.v14_ma_tactical.ppo_tac import run_tactical_briefing_lab
 
 PROGRESS_2K_FILE = "progress_2k.json"
 
@@ -547,11 +548,12 @@ def run_trainer2k_mode():
         print("4 - Level 4: Sentence Builder (Target -> type full AlphaLang phrase)")
         print("5 - Dictionary lookup (English / AlphaLang / u-marker)")
         print("6 - Progress stats by frequency tier")
+        print("7 - Hardcore: Tactical Briefing Lab (31-word orders + quiz)")
         print("r - Reset 2K learning progress")
         print("q - Quit")
         print("=" * 78)
 
-        cmd = input("\nSelect mode [0-6 / r / q]: ").strip().lower()
+        cmd = input("\nSelect mode [0-7 / r / q]: ").strip().lower()
         if cmd == "q":
             save_progress(prog, DEFAULT_WIKI_DIR, PROGRESS_2K_FILE)
             print(f"Progress saved to '{DEFAULT_WIKI_DIR}/{PROGRESS_2K_FILE}'.")
@@ -572,6 +574,8 @@ def run_trainer2k_mode():
             _lookup_word(entries)
         elif cmd == "6":
             _show_stats(items, prog)
+        elif cmd == "7":
+            run_tactical_briefing_lab()
         elif cmd == "r":
             if input("Type 'yes' to reset 2K progress: ").strip().lower() == "yes":
                 prog = TrainerProgress()

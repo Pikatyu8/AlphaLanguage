@@ -5,6 +5,7 @@ from typing import Dict, List, Tuple
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import ReadableConfig
 from src.v4_morphology.exec_2d import Executor2D
 from src.v5_readable.agents_readable import ReadableReceiver, ReadableSender
@@ -208,6 +209,11 @@ def replay_readable_session(
     print("3 - Dictionary lookup / Translator")
     print("q - Quit")
     print("=" * 72)
+
+    notify_ready(
+        "AlphaLanguage - Readable Ready",
+        f"Ready for command input.\n2D Success: {100.0 * len(succ_eps) / max(1, len(episodes)):.1f}%",
+    )
 
     while True:
         cmd = input("\nSelect mode [1 / 2 / 3 / q]: ").strip().lower()

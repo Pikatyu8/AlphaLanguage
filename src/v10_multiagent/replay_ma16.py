@@ -5,6 +5,7 @@ from typing import Dict, List, Tuple
 
 import torch
 
+from src.core.alarm import notify_ready
 from src.core.config import MultiAgent16Config
 from src.core.metrics import mutual_info
 from src.v10_multiagent.agents_ma16 import EngineerAgent, ScoutAgent
@@ -308,6 +309,12 @@ def run_ma16_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
 
     wins = [e for e in eps_comms if e["win"]]
     fails = [e for e in eps_comms if not e["win"]]
+
+    notify_ready(
+        "AlphaLanguage - MA16 Ready",
+        f"Ready for command input.\nWITH-COMMS Win: {wr_comms*100:.1f}%\nMUTED-SCOUT Win: {wr_muted*100:.1f}%",
+    )
+
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / q]: ").strip().lower()
         if cmd == "q":
