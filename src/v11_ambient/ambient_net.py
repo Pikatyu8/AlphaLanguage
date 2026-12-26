@@ -124,7 +124,7 @@ def train_ambient_listener(
 ) -> Tuple[AmbientListener, Dict[str, Tuple[float, float, float]]]:
     print(
         f"\nBuilding {cfg.train_scenes:,} train / {cfg.eval_scenes:,} unseen eval "
-        f"ambient descriptions (16 axes, omit_prob={cfg.omit_prob}, max_len={cfg.max_seq_len})..."
+        f"ambient descriptions ({len(HEAD_NAMES)} heads, omit_prob={cfg.omit_prob}, max_len={cfg.max_seq_len})..."
     )
     x_tr, y_tr = generate_ambient_dataset(lex, cfg.train_scenes, cfg)
     x_ev, y_ev = generate_ambient_dataset(lex, cfg.eval_scenes, cfg)

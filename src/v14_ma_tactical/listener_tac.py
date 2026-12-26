@@ -102,7 +102,7 @@ def train_tactical_listener(
     vocab: TacticalVocab, cfg: TacticalConfig, device: torch.device
 ) -> TacticalListener:
     print(
-        f"\nStage 1: TacticalListener (27-29 word AlphaLang briefings, "
+        f"\nStage 1: TacticalListener (31-word AlphaLang briefings, "
         f"{len(TAC_HEAD_NAMES)} heads, max_len={cfg.max_seq_len})"
     )
     y_tr = sample_tactical_missions(cfg.train_briefings, device)

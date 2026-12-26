@@ -415,7 +415,7 @@ def run_trainer_ambient_mode():
     while True:
         print("\n" + "=" * 78)
         print("AMBIENT TRAINER MENU")
-        print("0 - Cheat sheet (13 ambient axes, uri modifiers, 14 u-markers)")
+        print(f"0 - Cheat sheet ({len(LEXICAL_AXES)} ambient axes, uri modifiers, {len(GRAMMAR_MARKERS)} u-markers)")
         print("1 - Level 1: Recognition (AlphaLang -> Meaning, Leitner boxes)")
         print("2 - Level 2: Active Recall (Meaning -> type AlphaLang root/marker)")
         print("3 - Level 3: Grounded Chronicle Reading (Ellipsis + ko quiz + map)")

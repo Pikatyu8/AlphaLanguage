@@ -16,13 +16,24 @@ from src.v11_ambient.ambient_vocab import (
     axis_value_label,
     load_ambient_lexicon,
 )
+from src.v12_ambient_world.alley_world import (
+    AlleyWorld,
+    generate_alley_world,
+    move_alley_observer,
+    narrate_alley,
+    render_alley_ascii,
+    turn_alley_observer,
+)
 from src.v12_ambient_world.world_gen import (
     DIR_ARROWS,
     DIR_NAMES,
+    WATER_KINDS,
     WorldState,
+    build_terrain_map,
     compute_landmark_geometry,
     generate_world,
     move_observer,
+    narrate_trails,
     narrate_world,
     turn_observer,
 )
@@ -32,6 +43,7 @@ LANDMARK_HEADS = [
     "voice", "polarity", "verb", "position", "distance", "perspective",
 ]
 
+
 def _print_interlinear(al_words: List[str], en_gloss: List[str], width: int = 8):
     for i in range(0, len(al_words), width):
         ac = al_words[i : i + width]
@@ -40,36 +52,73 @@ def _print_interlinear(al_words: List[str], en_gloss: List[str], width: int = 8)
         print("    AL: " + "".join(a.ljust(w) for a, w in zip(ac, cols)))
         print("    EN: " + "".join(e.ljust(w) for e, w in zip(ec, cols)))
 
-def render_world_ascii(world: WorldState, half: int = 10):
-    size = 2 * half + 1
-    grid = [["." for _ in range(size)] for _ in range(size)]
+
+def render_world_ascii(world: WorldState, half_x: int = 20, half_y: int = 10):
+    w = 2 * half_x + 1  # 41
+    h = 2 * half_y + 1  # 21
+    grid = [["." for _ in range(w)] for _ in range(h)]
+
+    tmap = build_terrain_map(world.landmarks)
+    for (tx, ty), (glyph, _) in tmap.items():
+        gx = tx - world.obs_x + half_x
+        gy = ty - world.obs_y + half_y
+        if 0 <= gx < w and 0 <= gy < h:
+            grid[gy][gx] = glyph
+
+    for tr in world.trails:
+        for tx, ty in tr.cells:
+            gx = tx - world.obs_x + half_x
+            gy = ty - world.obs_y + half_y
+            if 0 <= gx < w and 0 <= gy < h:
+                is_water = (tx, ty) in tmap and tmap[(tx, ty)][1] in WATER_KINDS
+                grid[gy][gx] = "#" if is_water else "+"
 
     for lm in world.landmarks:
-        rx = lm.x - world.obs_x
-        ry = lm.y - world.obs_y
-        gx = max(0, min(size - 1, rx + half))
-        gy = max(0, min(size - 1, ry + half))
+        gx = max(0, min(w - 1, lm.x - world.obs_x + half_x))
+        gy = max(0, min(h - 1, lm.y - world.obs_y + half_y))
         grid[gy][gx] = str(lm.tag)
 
-    grid[half][half] = DIR_ARROWS[world.obs_dir]
+    grid[half_y][half_x] = DIR_ARROWS[world.obs_dir]
+
+    inner_w = 2 * w - 1
+    top_lbl = "--- N ---"
+    bot_lbl = "--- S ---"
+    pad_l = (inner_w - len(top_lbl)) // 2
+    pad_r = inner_w - len(top_lbl) - pad_l
 
     print(
-        f"\nObserver at ({world.obs_x:+d}, {world.obs_y:+d}) facing {DIR_NAMES[world.obs_dir]} ({DIR_ARROWS[world.obs_dir]}) | "
-        f"{world.time_word}, {world.weather_word}, {world.temp_word}, {world.light_word}"
+        f"\nObserver ({world.obs_x:+d}, {world.obs_y:+d}) facing {DIR_NAMES[world.obs_dir]} "
+        f"({DIR_ARROWS[world.obs_dir]}) | {world.time_word}, {world.weather_word}, "
+        f"{world.temp_word}, {world.light_word} | {len(world.landmarks)} landmarks, "
+        f"{len(world.trails)} trails"
     )
-    for row in grid:
-        print("  " + " ".join(row))
+    print("  +" + "-" * pad_l + top_lbl + "-" * pad_r + "+")
+    for ry, row in enumerate(grid):
+        side_l = "W" if ry == half_y else "|"
+        side_r = "E" if ry == half_y else "|"
+        print(f"  {side_l}" + " ".join(row) + f"{side_r}")
+    print("  +" + "-" * pad_l + bot_lbl + "-" * pad_r + "+")
+    print("  Legend: T=forest Y=tree M=mtn n=hill _=valley ~=water :=desert ,=beach o=island")
+    print("          ==road #=bridge H=house B=city +=trail 1..8=landmarks ^/>/v/<=you")
 
-    print("Landmarks (relative to observer):")
-    for lm in world.landmarks:
+
+def _print_landmark_directory(world: WorldState, only_indices: set[int] | None = None):
+    print("\nDiscovered landmarks (relative to observer):" if only_indices is not None else "\nLandmarks:")
+    if only_indices is not None and not only_indices:
+        print("  (none yet — walk into '?' openings and turn with q/e!)")
+    for idx, lm in enumerate(world.landmarks):
+        if only_indices is not None and idx not in only_indices:
+            continue
         pos_w, dist_w, persp_w, dist = compute_landmark_geometry(world, lm)
         dx = lm.x - world.obs_x
         dy = lm.y - world.obs_y
         col_s = f"{lm.color_word} " if lm.color_word else ""
+        nov_s = f"{lm.novelty_word} " if lm.novelty_word else ""
         print(
-            f"  [{lm.tag}] {lm.size_word} {col_s}{lm.kind:8s} "
+            f"  [{lm.tag}] {lm.size_word} {col_s}{nov_s}{lm.kind:8s} "
             f"d=({dx:+3d},{dy:+3d},z={lm.z:+d}) r={dist:4.1f} -> {pos_w}, {dist_w}, view:{persp_w}"
         )
+
 
 @torch.no_grad()
 def _decode_phrase(
@@ -81,6 +130,7 @@ def _decode_phrase(
     )
     out = model(ids)
     return {name: int(lg[0].argmax(dim=-1).item()) for name, lg in out.items()}
+
 
 @torch.no_grad()
 def run_grounded_benchmark(
@@ -96,7 +146,7 @@ def run_grounded_benchmark(
     s2_gt: Dict[str, List[int]] = {k: [] for k in HEAD_NAMES}
 
     for _ in range(num_worlds):
-        w = generate_world()
+        w = generate_world(num_landmarks=3)
         clauses = narrate_world(lex, w)
         _, al1, _, _, sc1 = clauses[0]
         _, al2, _, _, sc2 = clauses[1]
@@ -145,16 +195,58 @@ def run_grounded_benchmark(
         f"F1={f1_2lm:.3f} | MCC={m2_lm:.3f}"
     )
 
+
+def _show_alley_state(
+    lex: AmbientLexicon,
+    aw: AlleyWorld,
+    model: AmbientListener | None,
+    cfg: AmbientConfig,
+    device: torch.device,
+    newly: list | None = None,
+):
+    render_alley_ascii(aw)
+    if newly:
+        for lm in newly:
+            col_s = f"{lm.color_word} " if lm.color_word else ""
+            print(f"\n  >>> DISCOVERED [{lm.tag}] {lm.size_word} {col_s}{lm.kind}! <<<")
+
+    amb_clauses, extras = narrate_alley(lex, aw)
+    print("\nAlphaLanguage live perception / memory / trail report:")
+    for tag, al_w, en_g, summary, sc in amb_clauses:
+        print(f"\n  [{tag}] {summary}")
+        _print_interlinear(al_w, en_g)
+        if model is not None and "Full" in tag:
+            pred = _decode_phrase(model, al_w, cfg, device)
+            diffs = [
+                f"{k}({axis_value_label(k, sc[k])}->{axis_value_label(k, pred[k])})"
+                for k in HEAD_NAMES
+                if pred[k] != sc[k]
+            ]
+            total_h = len(HEAD_NAMES)
+            print(
+                f"    Listener S1: {f'{total_h}/{total_h} OK' if not diffs else 'DIFF: ' + ', '.join(diffs)}"
+            )
+
+    for tag, al_w, en_g, summary in extras:
+        print(f"\n  [{tag}] {summary}")
+        _print_interlinear(al_w, en_g)
+
+
 def _show_world_narration(
     lex: AmbientLexicon,
     world: WorldState,
     model: AmbientListener | None,
     cfg: AmbientConfig,
     device: torch.device,
+    show_all: bool = False,
 ):
-    render_world_ascii(world)
-    print("\nMulti-sentence AlphaLanguage narration:")
-    clauses = narrate_world(lex, world)
+    render_world_ascii(world, half_x=20, half_y=10)
+    limit = None if show_all else 3
+    print(
+        f"\nMulti-sentence AlphaLanguage narration "
+        f"({'all ' + str(len(world.landmarks)) if show_all else '3 nearest'} landmarks + trails):"
+    )
+    clauses = narrate_world(lex, world, max_landmarks=limit)
     for tag, al_w, en_g, summary, sc in clauses:
         print(f"\n  [{tag}] {summary}")
         _print_interlinear(al_w, en_g)
@@ -169,6 +261,11 @@ def _show_world_narration(
             print(
                 f"    Listener S1: {f'{total_h}/{total_h} OK' if not diffs else 'DIFF: ' + ', '.join(diffs)}"
             )
+
+    for tag, al_w, en_g, sm, _ in narrate_trails(lex, world, max_trails=2):
+        print(f"\n  [{tag}] {sm}")
+        _print_interlinear(al_w, en_g)
+
 
 def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
     cfg = AmbientConfig()
@@ -191,13 +288,19 @@ def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
     if model is not None:
         run_grounded_benchmark(lex, model, cfg, device, num_worlds=500)
 
-    world = generate_world()
-    _show_world_narration(lex, world, model, cfg, device)
+    alley_mode = True
+    show_all = False
+    aw = generate_alley_world(num_landmarks=8)
+    open_world = generate_world(num_landmarks=8)
+    _show_alley_state(lex, aw, model, cfg, device)
 
     print("\n" + "=" * 78)
-    print("AMBIENT WORLD EXPLORER (North-up map: ^/>/v/< observer, 1/2/3 landmarks)")
-    print("w/s/a/d - Move Fwd / Back / Strafe Left / Strafe Right")
-    print("q/e     - Turn Left / Right")
+    print("WORLD EXPLORER (default: 41x21 Alleys & Nooks with Fog-of-War + Memory)")
+    print("w/s/a/d - Move Fwd / Back / Strafe Left / Strafe Right (1 step in alleys)")
+    print("q/e     - Turn Left / Right (rotate vision cone into side nooks)")
+    print("l       - List discovered landmarks (no spoilers in alleys)")
+    print("m       - Toggle Alley Fog-of-War <-> Open 41x21 Landscape map")
+    print("f       - Toggle full 8-landmark narration (Open map mode)")
     print("n       - Generate new procedural world")
     print("t       - Re-run 500-world zero-shot benchmark (S1 Full vs S2 Ellipsis)")
     print("x       - Quit")
@@ -206,29 +309,69 @@ def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):
     notify_ready("AlphaLanguage - World Ready", "Ambient World Explorer ready for command input.")
 
     while True:
-        cmd = input("\nCommand [w/s/a/d/q/e/n/t/x]: ").strip().lower()
+        cmd = input("\nCommand [w/s/a/d/q/e/l/m/f/n/t/x]: ").strip().lower()
         if cmd == "x":
             break
-        elif cmd == "w":
-            move_observer(world, 2, 0)
-        elif cmd == "s":
-            move_observer(world, -2, 0)
-        elif cmd == "a":
-            move_observer(world, 0, -2)
-        elif cmd == "d":
-            move_observer(world, 0, 2)
-        elif cmd == "q":
-            turn_observer(world, -1)
-        elif cmd == "e":
-            turn_observer(world, 1)
+        elif cmd == "m":
+            alley_mode = not alley_mode
+            print(f"Switched to: {'Alley & Nooks (Fog-of-War)' if alley_mode else 'Open 41x21 Landscape'}")
+        elif cmd == "l":
+            if alley_mode:
+                _print_landmark_directory(aw.state, only_indices=aw.discovered)
+            else:
+                _print_landmark_directory(open_world, only_indices=None)
+            continue
+        elif cmd == "f":
+            show_all = not show_all
         elif cmd == "n":
-            world = generate_world()
+            if alley_mode:
+                aw = generate_alley_world(num_landmarks=8)
+            else:
+                open_world = generate_world(num_landmarks=8)
         elif cmd == "t":
             if model is not None:
                 run_grounded_benchmark(lex, model, cfg, device, num_worlds=500)
             else:
                 print("AmbientListener checkpoint missing.")
             continue
-        else:
+        elif alley_mode:
+            moved = True
+            newly: list = []
+            if cmd == "w":
+                moved, newly = move_alley_observer(aw, 1, 0)
+            elif cmd == "s":
+                moved, newly = move_alley_observer(aw, -1, 0)
+            elif cmd == "a":
+                moved, newly = move_alley_observer(aw, 0, -1)
+            elif cmd == "d":
+                moved, newly = move_alley_observer(aw, 0, 1)
+            elif cmd == "q":
+                newly = turn_alley_observer(aw, -1)
+            elif cmd == "e":
+                newly = turn_alley_observer(aw, 1)
+            else:
+                continue
+            if not moved:
+                print("  [Blocked by wall]")
+            _show_alley_state(lex, aw, model, cfg, device, newly=newly)
             continue
-        _show_world_narration(lex, world, model, cfg, device)
+        else:
+            if cmd == "w":
+                move_observer(open_world, 2, 0)
+            elif cmd == "s":
+                move_observer(open_world, -2, 0)
+            elif cmd == "a":
+                move_observer(open_world, 0, -2)
+            elif cmd == "d":
+                move_observer(open_world, 0, 2)
+            elif cmd == "q":
+                turn_observer(open_world, -1)
+            elif cmd == "e":
+                turn_observer(open_world, 1)
+            else:
+                continue
+
+        if alley_mode:
+            _show_alley_state(lex, aw, model, cfg, device)
+        else:
+            _show_world_narration(lex, open_world, model, cfg, device, show_all=show_all)

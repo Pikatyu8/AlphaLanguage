@@ -36,12 +36,16 @@ Select a specific simulation, trainer, or research experiment using `--mode`:
 
 ```powershell
 # Current Milestones & Ambient Mode
-.\AlphaLanguage.exe --mode ambient     # Default: ambient descriptions + AmbientListener
-.\AlphaLanguage.exe --mode ma16        # Multi-Agent 16x16 survival PPO
+.\AlphaLanguage.exe --mode ambient          # Default: ambient descriptions + AmbientListener (22 heads)
+.\AlphaLanguage.exe --mode world            # 41x21 procedural world explorer (8 landmarks, trails/bridges)
+.\AlphaLanguage.exe --mode discourse        # Multi-sentence DiscourseListener (Ellipsis + ko coreference)
+.\AlphaLanguage.exe --mode tactical         # Hardcore 20x20 6-room tactical PPO (31-word orders; supports --resume)
+.\AlphaLanguage.exe --mode ma16             # Multi-Agent 16x16 survival PPO
 
 # Interactive Trainers & 2D World
-.\AlphaLanguage.exe --mode trainer2k   # 2K Lexicon Leitner trainer
-.\AlphaLanguage.exe --mode trainer     # 44-word Leitner trainer
+.\AlphaLanguage.exe --mode ambient-trainer  # 120-card ambient Leitner trainer
+.\AlphaLanguage.exe --mode trainer2k        # 2K Lexicon Leitner trainer (incl. option 7: Tactical Briefing Lab)
+.\AlphaLanguage.exe --mode trainer          # 44-word Leitner trainer
 .\AlphaLanguage.exe --mode 2d
 
 # Research Experiments
@@ -57,7 +61,7 @@ Select a specific simulation, trainer, or research experiment using `--mode`:
 ```
 
 ### Evaluation & Checkpoints (`--eval-only`, `--ckpt`)
-For modes that support checkpoints (`ambient`, `ma16`, `lex2k`, `episodic`, `readable`, `morph`, `traffic`), you can skip training and launch the inspector directly using `--eval-only` (loads the default checkpoint from `bin/` or a custom path via `--ckpt`):
+For modes that support checkpoints (`ambient`, `discourse`, `tactical`, `ma16`, `lex2k`, `episodic`, `readable`, `morph`, `traffic`), you can skip training and launch the inspector directly using `--eval-only` (loads the default checkpoint from `bin/` or a custom path via `--ckpt`). In `tactical` mode you can also continue Stage 2 PPO from an existing checkpoint via `--resume`. All inspectors pop up a persistent notification when command input is ready (`src/core/alarm.py`).
 
 ```powershell
 # Load default checkpoint from bin/
