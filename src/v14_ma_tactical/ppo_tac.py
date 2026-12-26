@@ -7,6 +7,7 @@ import torch
 import torch.nn as nn
 from torch.distributions import Categorical
 
+from src.core.alarm import notify_ready
 from src.core.config import TacticalConfig
 from src.v9_lexicon2k.grammar import ARITY_KEYS, GRAMMAR_MARKERS
 from src.v14_ma_tactical.env_tac import (
@@ -32,6 +33,7 @@ from src.v14_ma_tactical.tactical_vocab import (
 
 ACT_SHORT = ["L", "F", "R", "W"] + [a[:3].upper() for a in TACTICAL_ACTIONS]
 ARITY_SHORT = ["1:1", "1:N", "N:1", "N:M"]
+LISTENER_CACHE_PATH = "bin/alpha_tactical_listener.bin"
 
 
 class TacticalExecutor(nn.Module):
@@ -103,6 +105,31 @@ def load_tactical_ckpt(
     return listener, executor
 
 
+def _get_or_train_listener(
+    vocab: TacticalVocab, cfg: TacticalConfig, device: torch.device
+) -> TacticalListener:
+    if os.path.exists(LISTENER_CACHE_PATH):
+        listener = TacticalListener(cfg).to(device)
+        listener.load_state_dict(
+            torch.load(LISTENER_CACHE_PATH, map_location=device, weights_only=True)
+        )
+        y_ev = sample_tactical_missions(cfg.eval_briefings, device)
+        x_ev, _ = render_tactical_briefings(vocab, y_ev, cfg.max_seq_len, device)
+        ls = evaluate_tactical_listener(listener, x_ev, y_ev, device)
+        print(
+            f"\nReused cached TacticalListener from '{LISTENER_CACHE_PATH}': "
+            f"Exact17={ls['exact17']*100:.1f}% | ToolAcc={ls['tool_acc']*100:.1f}% | "
+            f"ArityMCC={ls['arity_mcc']:.3f} | F1={ls['mean_f1']:.3f}"
+        )
+        return listener
+
+    listener = train_tactical_listener(vocab, cfg, device)
+    os.makedirs(os.path.dirname(LISTENER_CACHE_PATH), exist_ok=True)
+    torch.save(listener.state_dict(), LISTENER_CACHE_PATH)
+    print(f"Cached Stage 1 listener to '{LISTENER_CACHE_PATH}'")
+    return listener
+
+
 def train_tactical_ppo(
     listener: TacticalListener,
     vocab: TacticalVocab,
@@ -125,12 +152,12 @@ def train_tactical_ppo(
     )
     print(
         f"{'Update':<9} | {'Win':<6} | {'1:1':<5} | {'1:N':<5} | {'N:1':<5} | {'N:M':<5} | "
-        f"{'Fault':<5} | {'Red':<5} | {'Pat':<5} | {'Bat':<4} | {'Curr':<4} | {'FPS':<7} | {'Time'}"
+        f"{'Fault':<5} | {'Red':<5} | {'Pat':<5} | {'Bat':<4} | {'TO':<5} | {'Curr':<4} | {'FPS':<6} | {'Time'}"
     )
-    print("-" * 108)
+    print("-" * 116)
 
     t0 = time.time()
-    r_win = r_flt = r_red = r_pat = r_bat = r_eps = 0
+    r_win = r_flt = r_red = r_pat = r_bat = r_to = r_eps = 0
     r_aw = [0, 0, 0, 0]
     r_an = [0, 0, 0, 0]
 
@@ -138,10 +165,10 @@ def train_tactical_ppo(
         frac = (update - 1) / max(1, cfg.ppo_updates - 1)
         ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
 
-        if update <= 100:
+        if update <= 120:
             env.curriculum_prob = 0.50
-        elif update <= 220:
-            env.curriculum_prob = 0.50 * (1.0 - (update - 100) / 120.0)
+        elif update <= 280:
+            env.curriculum_prob = 0.50 * (1.0 - (update - 120) / 160.0)
         else:
             env.curriculum_prob = 0.0
 
@@ -150,7 +177,7 @@ def train_tactical_ppo(
         buf_acts = torch.zeros((T, B, 2), dtype=torch.long, device=device)
         buf_logp = torch.zeros((T, B, 2), device=device)
         buf_vals = torch.zeros((T, B, 2), device=device)
-        buf_rews = torch.zeros((T, B), device=device)
+        buf_rews = torch.zeros((T, B, 2), device=device)
         buf_dones = torch.zeros((T, B), dtype=torch.bool, device=device)
 
         executor.eval()
@@ -178,6 +205,7 @@ def train_tactical_ppo(
                     r_red += int(info["hit_red"].sum().item())
                     r_pat += int(info["hit_patrol"].sum().item())
                     r_bat += int(info["battery_dead"].sum().item())
+                    r_to += int(info["timeout"].sum().item())
                     r_eps += int(done.sum().item())
                     for ai_k in range(4):
                         am = d_ar == ai_k
@@ -193,7 +221,7 @@ def train_tactical_ppo(
         for t in reversed(range(T)):
             nt = (~buf_dones[t]).float().unsqueeze(-1)
             nv = next_val if t == T - 1 else buf_vals[t + 1]
-            delta = buf_rews[t].unsqueeze(-1) + cfg.gamma * nv * nt - buf_vals[t]
+            delta = buf_rews[t] + cfg.gamma * nv * nt - buf_vals[t]
             last_gae = delta + cfg.gamma * cfg.gae_lambda * nt * last_gae
             adv[t] = last_gae
         returns = adv + buf_vals
@@ -238,9 +266,9 @@ def train_tactical_ppo(
                 f"{a_strs[0]} | {a_strs[1]} | {a_strs[2]} | {a_strs[3]} | "
                 f"{100.0 * r_flt / den:4.1f}% | {100.0 * r_red / den:4.1f}% | "
                 f"{100.0 * r_pat / den:4.1f}% | {100.0 * r_bat / den:3.1f}% | "
-                f"{env.curriculum_prob:4.2f} | {fps:7d} | {el:5.1f}s"
+                f"{100.0 * r_to / den:4.1f}% | {env.curriculum_prob:4.2f} | {fps:6d} | {el:5.1f}s"
             )
-            r_win = r_flt = r_red = r_pat = r_bat = r_eps = 0
+            r_win = r_flt = r_red = r_pat = r_bat = r_to = r_eps = 0
             r_aw = [0, 0, 0, 0]
             r_an = [0, 0, 0, 0]
 
@@ -544,7 +572,7 @@ def run_tactical_mode(device: torch.device, eval_only: bool, ckpt_path: str | No
             f"ArityMCC={ls['arity_mcc']:.3f} | F1={ls['mean_f1']:.3f}"
         )
     else:
-        listener = train_tactical_listener(vocab, cfg, device)
+        listener = _get_or_train_listener(vocab, cfg, device)
         executor = train_tactical_ppo(listener, vocab, cfg, device)
 
     st_on, eps = evaluate_tactical(listener, executor, vocab, cfg, device, num_envs=128, mute_brief=False)
@@ -559,6 +587,15 @@ def run_tactical_mode(device: torch.device, eval_only: bool, ckpt_path: str | No
     print("4 - Re-run 128-env causal eval (WITH vs MUTED briefing)")
     print("q - Quit")
     print("=" * 78)
+
+    notify_ready(
+        title="AlphaLanguage - Tactical Ready",
+        message=(
+            f"Ready for command input.\n"
+            f"WITH-BRIEFING Win: {st_on['win']*100:.1f}%\n"
+            f"MUTED-BRIEFING Win: {st_off['win']*100:.1f}%"
+        ),
+    )
 
     while True:
         cmd = input("\nSelect command [1-4 / q]: ").strip().lower()

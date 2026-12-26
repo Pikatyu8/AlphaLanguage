@@ -396,28 +396,28 @@ class TacticalConfig:
     seed: int = 42
     grid_size: int = 20
     num_envs: int = 256
-    max_steps: int = 64
+    max_steps: int = 80
     hidden_dim: int = 192
 
     # Energy budget (chargers in NW & S rooms help on long detours)
-    energy_drain_fwd: float = 0.018
-    energy_drain_turn: float = 0.009
+    energy_drain_fwd: float = 0.014
+    energy_drain_turn: float = 0.007
     energy_drain_wait: float = 0.003
-    energy_drain_tool: float = 0.015
+    energy_drain_tool: float = 0.012
 
-    # Stage 1: TacticalListener (reads 27-29 word AlphaLang briefings at syllable level)
+    # Stage 1: TacticalListener (reads 31-word AlphaLang briefings at syllable level)
     train_briefings: int = 24000
     eval_briefings: int = 1500
     max_seq_len: int = 128
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 3
-    listener_epochs: int = 14
+    listener_epochs: int = 8
     listener_bs: int = 256
     listener_lr: float = 1e-3
 
     # Stage 2: Multi-Agent Tactical PPO
-    ppo_updates: int = 480
+    ppo_updates: int = 520
     ppo_epochs: int = 3
     ppo_minibatches: int = 4
     ppo_lr: float = 3.5e-4

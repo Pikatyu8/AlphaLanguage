@@ -18,15 +18,20 @@ from src.v14_ma_tactical.tactical_vocab import (
 
 NUM_TAC_ACTIONS = 4 + len(TACTICAL_ACTIONS)  # 0..3 move/wait, 4..9 tool actions
 
+
 def compute_tactical_obs_dim() -> int:
     # decoded: arity(4)+haz(3) + 3*(6+6+6+6+6) = 97
-    # self: role(2)+en(1)+pos(2)+gates(3)+front(3) + rel(patrols=4,chg=4,other=2) = 21
-    # per shuffled station (4): rel(2)+ent(6)+sig(6)+cond(6)+room(6)+on(1)+done(1) + 3*5 matches = 43 -> 172
-    return 97 + 21 + 4 * 43  # 290
+    # self: role(2)+en(1)+pos(2)+gates(3)+front(3) + rel(patrols=4,chg=4,other=2)
+    #       + stand_ready(1)+stand_tool(6)+rel_best_ready(2) = 30
+    # per shuffled station (4): rel(2)+ent(6)+sig(6)+cond(6)+room(6)+on(1)+done(1)
+    #                           + 3*5 matches + ready(1)+req_tool(6) = 50 -> 200
+    return 97 + 30 + 4 * 50  # 327
+
 
 def compute_tactical_critic_dim() -> int:
     # obs + arity(4) + haz(3) + obj_slot_map(16) + obj_unlocked(4)
-    return compute_tactical_obs_dim() + 27  # 317
+    return compute_tactical_obs_dim() + 27  # 354
+
 
 class TacticalStation20:
     fwd_vecs: torch.Tensor
@@ -44,7 +49,6 @@ class TacticalStation20:
     obj_perm: torch.Tensor         # [B, 4] shuffled order for Engineers
     st_done: torch.Tensor          # [B, 4] bool
     decoded_probs: torch.Tensor    # [B, 97]
-    decoded_dict: Dict[str, torch.Tensor]
     brief_ids: torch.Tensor        # [B, max_seq_len]
     brief_texts: List[str]
     agent_pos: torch.Tensor        # [B, 2, 2]
@@ -53,7 +57,7 @@ class TacticalStation20:
     patrol_x: torch.Tensor         # [B, 2]
     patrol_dx: torch.Tensor        # [B, 2]
     steps: torch.Tensor
-    prev_team_dist: torch.Tensor
+    prev_agent_dist: torch.Tensor  # [B, 2]
     curriculum_prob: float
     mute_brief: bool
 
@@ -120,7 +124,6 @@ class TacticalStation20:
         self.obj_perm = torch.zeros((self.B, 4), dtype=torch.long, device=device)
         self.st_done = torch.zeros((self.B, 4), dtype=torch.bool, device=device)
         self.decoded_probs = torch.zeros((self.B, 97), device=device)
-        self.decoded_dict = {}
         self.brief_ids = torch.zeros((self.B, cfg.max_seq_len), dtype=torch.long, device=device)
         self.brief_texts = [""] * self.B
         self.agent_pos = torch.zeros((self.B, 2, 2), dtype=torch.long, device=device)
@@ -129,12 +132,11 @@ class TacticalStation20:
         self.patrol_x = torch.zeros((self.B, 2), dtype=torch.long, device=device)
         self.patrol_dx = torch.ones((self.B, 2), dtype=torch.long, device=device)
         self.steps = torch.zeros((self.B,), dtype=torch.long, device=device)
-        self.prev_team_dist = torch.zeros((self.B,), device=device)
+        self.prev_agent_dist = torch.zeros((self.B, 2), device=device)
 
         self.reset_all()
 
     def _build_all_pairs_bfs(self, base_w: torch.Tensor) -> torch.Tensor:
-        # Precompute exact shortest distances between every pair of cells [20, 20, 20, 20] (~0.6 MB)
         G = self.G
         passable = (~base_w).view(1, G, G)
         dist = torch.full((G * G, G, G), 99.0, device=self.device)
@@ -157,29 +159,34 @@ class TacticalStation20:
         norm_red = (self.gate_phase % 12) >= 9
         return torch.where(is_haz, haz_red, norm_red)
 
-    def _compute_unlocked(self) -> torch.Tensor:
-        # Returns [B, 4] bool for [O1, O2, O3, Decoy]
-        d0 = self.st_done[:, 0]
-        d1 = self.st_done[:, 1]
-        a = self.arity
+    @staticmethod
+    def _compute_unlocked_from(arity: torch.Tensor, st_done: torch.Tensor) -> torch.Tensor:
+        d0 = st_done[:, 0]
+        d1 = st_done[:, 1]
         u0 = torch.ones_like(d0)
-        u1 = ((a == 0) & d0) | ((a == 1) & d0) | (a == 2) | (a == 3)
-        u2 = ((a == 0) & d0 & d1) | ((a == 1) & d0) | ((a == 2) & d0 & d1) | (a == 3)
+        u1 = ((arity == 0) & d0) | ((arity == 1) & d0) | (arity == 2) | (arity == 3)
+        u2 = ((arity == 0) & d0 & d1) | ((arity == 1) & d0) | ((arity == 2) & d0 & d1) | (arity == 3)
         u3 = torch.zeros_like(d0)
         return torch.stack([u0, u1, u2, u3], dim=1)
 
-    def _compute_team_dist(self) -> torch.Tensor:
+    def _compute_unlocked(self) -> torch.Tensor:
+        return self._compute_unlocked_from(self.arity, self.st_done)
+
+    def _compute_agent_dists(self) -> torch.Tensor:
+        # Per-agent BFS distance to its nearest unlocked undone objective (training shaping only)
         unl = self._compute_unlocked()
         need = unl & (~self.st_done)  # [B, 4]
-        p0y, p0x = self.agent_pos[:, 0, 0], self.agent_pos[:, 0, 1]
-        p1y, p1x = self.agent_pos[:, 1, 0], self.agent_pos[:, 1, 1]
-        total = torch.zeros((self.B,), device=self.device)
-        for oi in range(3):
-            ty, tx = self.obj_pos[:, oi, 0], self.obj_pos[:, oi, 1]
-            d0 = self.all_pairs_bfs[ty, tx, p0y, p0x]
-            d1 = self.all_pairs_bfs[ty, tx, p1y, p1x]
-            total = total + need[:, oi].float() * torch.minimum(d0, d1)
-        return total
+        out = []
+        for ai in range(2):
+            py, px = self.agent_pos[:, ai, 0], self.agent_pos[:, ai, 1]
+            d_list = []
+            for oi in range(3):
+                ty, tx = self.obj_pos[:, oi, 0], self.obj_pos[:, oi, 1]
+                d = self.all_pairs_bfs[ty, tx, py, px]
+                d_list.append(torch.where(need[:, oi], d, torch.full_like(d, 99.0)))
+            d_min = torch.stack(d_list, dim=1).min(dim=1).values
+            out.append(torch.where(d_min < 90.0, d_min, torch.zeros_like(d_min)))
+        return torch.stack(out, dim=1)  # [B, 2]
 
     def reset_all(self):
         self.reset_envs(torch.ones((self.B,), dtype=torch.bool, device=self.device))
@@ -219,7 +226,6 @@ class TacticalStation20:
             oattrs[:, oi, 4] = r_col
             used_rooms[b_k, r_col] = True
 
-        # Pick 4th unused room for Decoy
         decoy_scores = torch.rand((K, 6), device=self.device) - used_rooms.float() * 10.0
         decoy_room = decoy_scores.argmax(dim=-1)
         oattrs[:, 3, 0] = torch.randint(0, len(TACTICAL_ENTITIES), (K,), device=self.device)
@@ -228,7 +234,6 @@ class TacticalStation20:
         oattrs[:, 3, 3] = torch.randint(0, len(TACTICAL_ACTIONS), (K,), device=self.device)
         oattrs[:, 3, 4] = decoy_room
 
-        # Sample physical cell inside each station's assigned room
         for oi in range(4):
             rm_col = oattrs[:, oi, 4]
             for r_id in range(6):
@@ -250,12 +255,24 @@ class TacticalStation20:
         apos[:, 1, 0] = torch.where(swap, ay0, ay1)
         apos[:, 1, 1] = torch.where(swap, ax0, ax1)
 
+        st_done_k = torch.zeros((K, 4), dtype=torch.bool, device=self.device)
         if self.curriculum_prob > 0.0:
             use_c = torch.rand((K,), device=self.device) < self.curriculum_prob
             if use_c.any():
-                # Spawn right on/near O1 and O2 so tool actions 4..9 are discovered immediately
-                apos[use_c, 0] = opos[use_c, 0]
-                apos[use_c, 1] = opos[use_c, 1]
+                # Pre-complete O1 / O2 in a subset so engineers learn O1, O2, O3, and final win immediately
+                r_c = torch.rand((K,), device=self.device)
+                st_done_k[use_c & (r_c < 0.55), 0] = True
+                st_done_k[use_c & (r_c < 0.25), 1] = True
+
+                # Spawn strictly on UNLOCKED, undone objectives (never on a locked station!)
+                unl_k = self._compute_unlocked_from(missions["arity"], st_done_k)
+                need_k = (unl_k[:, :3] & (~st_done_k[:, :3])).float()
+                t0 = (need_k * (1.0 + torch.rand((K, 3), device=self.device))).argmax(dim=-1)
+                t0_oh = F.one_hot(t0, num_classes=3).float()
+                # Prefer a distinct second unlocked objective when >=2 exist
+                t1 = (need_k * (1.0 + torch.rand((K, 3), device=self.device)) - 0.5 * t0_oh).argmax(dim=-1)
+                apos[use_c, 0] = opos[use_c, t0[use_c]]
+                apos[use_c, 1] = opos[use_c, t1[use_c]]
 
         operm = torch.rand((K, 4), device=self.device).argsort(dim=-1)
 
@@ -264,7 +281,7 @@ class TacticalStation20:
         self.obj_pos[idx] = opos
         self.obj_attrs[idx] = oattrs
         self.obj_perm[idx] = operm
-        self.st_done[idx] = False
+        self.st_done[idx] = st_done_k
         self.decoded_probs[idx] = dp_flat
         self.brief_ids[idx] = brief_ids
         for ki, ei in enumerate(idx.cpu().tolist()):
@@ -279,7 +296,7 @@ class TacticalStation20:
         self.patrol_dx[idx, 0] = torch.where(torch.rand((K,), device=self.device) < 0.5, 1, -1)
         self.patrol_dx[idx, 1] = torch.where(torch.rand((K,), device=self.device) < 0.5, 1, -1)
         self.steps[idx] = 0
-        self.prev_team_dist[idx] = self._compute_team_dist()[idx]
+        self.prev_agent_dist[idx] = self._compute_agent_dists()[idx]
 
     def _rel_ego(self, ai: int, pt: torch.Tensor) -> torch.Tensor:
         fwd = self.fwd_vecs[self.agent_dir[:, ai]]
@@ -307,7 +324,7 @@ class TacticalStation20:
         return (b0 & gate_red[:, 0]) | (b1 & gate_red[:, 1]) | (b2 & gate_red[:, 2])
 
     def get_obs(self) -> Tuple[torch.Tensor, torch.Tensor]:
-        # Returns (eng_obs [B, 2, 290], critic_obs [B, 2, 317])
+        # Returns (eng_obs [B, 2, 327], critic_obs [B, 2, 354])
         b_idx = torch.arange(self.B, device=self.device)
         gate_red = self._gate_is_red()
         p0, p1 = self._patrol_positions()
@@ -318,13 +335,81 @@ class TacticalStation20:
         shuf_done = self.st_done[b_idx.unsqueeze(-1), self.obj_perm].float()
         shuf_unl = unlocked[b_idx.unsqueeze(-1), self.obj_perm].float()
 
-        # Slice TacticalListener probabilities for match scoring (zero GT leak!)
+        # Pure listener-decoded probabilities (ZERO ground-truth leak; blinded when mute_brief=True!)
         dp = self.decoded_probs
+        dp_ar = dp[:, 0:4]
         o_slices = []
         off = 7
         for _ in range(3):
-            o_slices.append((dp[:, off : off + 6], dp[:, off + 6 : off + 12], dp[:, off + 12 : off + 18], dp[:, off + 24 : off + 30]))
+            o_slices.append(
+                (
+                    dp[:, off : off + 6],       # ent
+                    dp[:, off + 6 : off + 12],  # sig
+                    dp[:, off + 12 : off + 18], # cond
+                    dp[:, off + 18 : off + 24], # act (tool)
+                    dp[:, off + 24 : off + 30], # room
+                )
+            )
             off += 30
+
+        # Precompute attribute one-hots & belief match matrix across the 4 shuffled stations
+        ent_ohs, sig_ohs, cnd_ohs, rm_ohs = [], [], [], []
+        mt_mat: List[List[torch.Tensor]] = []
+        match_vecs: List[List[torch.Tensor]] = []
+        req_list: List[torch.Tensor] = []
+
+        for si in range(4):
+            ent_oh = F.one_hot(shuf_attrs[:, si, 0], 6).float()
+            sig_oh = F.one_hot(shuf_attrs[:, si, 1], 6).float()
+            cnd_oh = F.one_hot(shuf_attrs[:, si, 2], 6).float()
+            rm_oh = F.one_hot(shuf_attrs[:, si, 4], 6).float()
+            ent_ohs.append(ent_oh)
+            sig_ohs.append(sig_oh)
+            cnd_ohs.append(cnd_oh)
+            rm_ohs.append(rm_oh)
+
+            mts_si = []
+            mvec_si = []
+            req_si = torch.zeros((self.B, 6), device=self.device)
+            for de, ds, dc, da, dr in o_slices:
+                me = (de * ent_oh).sum(dim=-1, keepdim=True)
+                ms = (ds * sig_oh).sum(dim=-1, keepdim=True)
+                mc = (dc * cnd_oh).sum(dim=-1, keepdim=True)
+                mr = (dr * rm_oh).sum(dim=-1, keepdim=True)
+                mt = me * ms * mc * mr
+                mts_si.append(mt)
+                mvec_si.extend([me, ms, mc, mr, mt])
+                req_si = req_si + mt * da
+            mt_mat.append(mts_si)
+            match_vecs.append(mvec_si)
+            req_list.append(req_si.clamp(0.0, 1.0))
+
+        # Belief-projected objective completion & unlock readiness (derived solely from dp + shuf_done)
+        done_o = [
+            torch.stack([shuf_done[:, si : si + 1] * mt_mat[si][k] for si in range(4)], dim=0)
+            .sum(dim=0)
+            .clamp(0.0, 1.0)
+            for k in range(3)
+        ]
+        u0 = torch.ones((self.B, 1), device=self.device)
+        u1 = (dp_ar[:, 0:1] * done_o[0] + dp_ar[:, 1:2] * done_o[0] + dp_ar[:, 2:3] + dp_ar[:, 3:4]).clamp(0.0, 1.0)
+        u2 = (
+            dp_ar[:, 0:1] * done_o[0] * done_o[1]
+            + dp_ar[:, 1:2] * done_o[0]
+            + dp_ar[:, 2:3] * done_o[0] * done_o[1]
+            + dp_ar[:, 3:4]
+        ).clamp(0.0, 1.0)
+        u_vec = [u0, u1, u2]
+
+        ready_list = [
+            torch.stack([mt_mat[si][k] * u_vec[k] for k in range(3)], dim=0)
+            .sum(dim=0)
+            .clamp(0.0, 1.0)
+            * (1.0 - shuf_done[:, si : si + 1])
+            for si in range(4)
+        ]
+        ready_all = torch.cat(ready_list, dim=1)   # [B, 4]
+        req_all = torch.stack(req_list, dim=1)     # [B, 4, 6]
 
         # Critic-only ground-truth mapping (shuffled slot -> one-hot [O1, O2, O3, Decoy])
         slot_map = F.one_hot(self.obj_perm, num_classes=4).float().reshape(self.B, 16)
@@ -355,6 +440,22 @@ class TacticalStation20:
                 | ((fy == p1[:, 0]) & (fx == p1[:, 1]))
             ).float().unsqueeze(-1)
 
+            # Standing-on summary & closest believed-ready direction (purely from dp)
+            on_st_all = (
+                (self.agent_pos[:, ai, 0:1] == shuf_pos[:, :, 0])
+                & (self.agent_pos[:, ai, 1:2] == shuf_pos[:, :, 1])
+            ).float()  # [B, 4]
+            stand_w = (on_st_all * ready_all).unsqueeze(-1)
+            stand_ready = stand_w.sum(dim=1).clamp(0.0, 1.0)             # [B, 1]
+            stand_tool = (stand_w * req_all).sum(dim=1).clamp(0.0, 1.0)  # [B, 6]
+
+            dy_all = shuf_pos[:, :, 0] - self.agent_pos[:, ai, 0:1]
+            dx_all = shuf_pos[:, :, 1] - self.agent_pos[:, ai, 1:2]
+            mdist_all = (dy_all.abs() + dx_all.abs()).float()
+            best_si = (ready_all * 100.0 - mdist_all).argmax(dim=-1)
+            has_ready = (ready_all.max(dim=-1).values > 0.5).float().unsqueeze(-1)
+            rel_best_ready = self._rel_ego(ai, shuf_pos[b_idx, best_si]) * has_ready
+
             self_vec = torch.cat(
                 [
                     role_oh,
@@ -369,34 +470,29 @@ class TacticalStation20:
                     self._rel_ego(ai, self.chg_pos[0]),
                     self._rel_ego(ai, self.chg_pos[1]),
                     self._rel_ego(ai, self.agent_pos[:, other]),
+                    stand_ready,
+                    stand_tool,
+                    rel_best_ready,
                 ],
                 dim=-1,
-            )  # 21 floats
+            )  # 30 floats
 
             st_feats = []
             for si in range(4):
-                ent_oh = F.one_hot(shuf_attrs[:, si, 0], 6).float()
-                sig_oh = F.one_hot(shuf_attrs[:, si, 1], 6).float()
-                cnd_oh = F.one_hot(shuf_attrs[:, si, 2], 6).float()
-                rm_oh = F.one_hot(shuf_attrs[:, si, 4], 6).float()
-                on_st = (
-                    (self.agent_pos[:, ai, 0] == shuf_pos[:, si, 0])
-                    & (self.agent_pos[:, ai, 1] == shuf_pos[:, si, 1])
-                ).float().unsqueeze(-1)
-                dn_st = shuf_done[:, si : si + 1]
-
-                matches = []
-                for de, ds, dc, dr in o_slices:
-                    me = (de * ent_oh).sum(dim=-1, keepdim=True)
-                    ms = (ds * sig_oh).sum(dim=-1, keepdim=True)
-                    mc = (dc * cnd_oh).sum(dim=-1, keepdim=True)
-                    mr = (dr * rm_oh).sum(dim=-1, keepdim=True)
-                    mt = me * ms * mc * mr
-                    matches.extend([me, ms, mc, mr, mt])
-
                 st_feats.append(
                     torch.cat(
-                        [self._rel_ego(ai, shuf_pos[:, si]), ent_oh, sig_oh, cnd_oh, rm_oh, on_st, dn_st, *matches],
+                        [
+                            self._rel_ego(ai, shuf_pos[:, si]),
+                            ent_ohs[si],
+                            sig_ohs[si],
+                            cnd_ohs[si],
+                            rm_ohs[si],
+                            on_st_all[:, si : si + 1],
+                            shuf_done[:, si : si + 1],
+                            *match_vecs[si],
+                            ready_list[si],
+                            req_list[si],
+                        ],
                         dim=-1,
                     )
                 )
@@ -409,16 +505,18 @@ class TacticalStation20:
 
     def step(self, actions: torch.Tensor) -> Tuple[torch.Tensor, torch.Tensor, Dict[str, torch.Tensor]]:
         # actions: [B, 2] -> 0=L, 1=F, 2=R, 3=Wait, 4..9=tool actions
+        # Returns per-agent reward [B, 2], team done [B], and info dict
         b_idx = torch.arange(self.B, device=self.device)
         gate_red = self._gate_is_red()
         p0, p1 = self._patrol_positions()
         prev_done = self.st_done.clone()
 
-        hit_wall_cnt = torch.zeros((self.B,), device=self.device)
-        hit_red = torch.zeros((self.B,), dtype=torch.bool, device=self.device)
-        hit_patrol = torch.zeros((self.B,), dtype=torch.bool, device=self.device)
-        wrong_fault = torch.zeros((self.B,), dtype=torch.bool, device=self.device)
-        progress_bonus = torch.zeros((self.B,), device=self.device)
+        hw_a = torch.zeros((self.B, 2), device=self.device)
+        red_a = torch.zeros((self.B, 2), dtype=torch.bool, device=self.device)
+        pat_a = torch.zeros((self.B, 2), dtype=torch.bool, device=self.device)
+        flt_a = torch.zeros((self.B, 2), dtype=torch.bool, device=self.device)
+        good_a = torch.zeros((self.B, 2), device=self.device)
+        refill_a = torch.zeros((self.B, 2), device=self.device)
 
         for ai in range(2):
             act = actions[:, ai]
@@ -437,7 +535,7 @@ class TacticalStation20:
             npos = torch.where(hw.unsqueeze(-1), self.agent_pos[:, ai], cpos)
             self.agent_dir[:, ai] = nd
             self.agent_pos[:, ai] = npos
-            hit_wall_cnt = hit_wall_cnt + hw.float()
+            hw_a[:, ai] = hw.float()
 
             drain = torch.where(
                 is_tool,
@@ -454,32 +552,28 @@ class TacticalStation20:
             )
             self.energy[:, ai] = (self.energy[:, ai] - drain).clamp(min=0.0)
 
-            # Chargers
             for ci in range(2):
                 on_ch = (npos[:, 0] == self.chg_pos[ci, 0]) & (npos[:, 1] == self.chg_pos[ci, 1])
-                low_ref = on_ch & (self.energy[:, ai] < 0.45)
-                progress_bonus = progress_bonus + 0.15 * low_ref.float()
+                refill_a[:, ai] = refill_a[:, ai] + 0.15 * (on_ch & (self.energy[:, ai] < 0.45)).float()
                 self.energy[:, ai] = torch.where(on_ch, torch.ones_like(self.energy[:, ai]), self.energy[:, ai])
 
-            # Hazards: red airlock & patrol collision
-            hit_red = hit_red | self._is_gate_red_at(npos[:, 0], npos[:, 1], gate_red)
+            red_a[:, ai] = self._is_gate_red_at(npos[:, 0], npos[:, 1], gate_red)
             on_p0 = (npos[:, 0] == p0[:, 0]) & (npos[:, 1] == p0[:, 1])
             on_p1 = (npos[:, 0] == p1[:, 0]) & (npos[:, 1] == p1[:, 1])
-            hit_patrol = hit_patrol | on_p0 | on_p1
+            pat_a[:, ai] = on_p0 | on_p1
 
-            # Tool interaction on physical stations
             unlocked = self._compute_unlocked()
             for oi in range(4):
                 on_o = is_tool & (npos[:, 0] == self.obj_pos[:, oi, 0]) & (npos[:, 1] == self.obj_pos[:, oi, 1])
                 if oi == 3:
-                    wrong_fault = wrong_fault | on_o
+                    flt_a[:, ai] = flt_a[:, ai] | on_o
                 else:
                     fresh = on_o & (~self.st_done[:, oi])
                     bad_order = fresh & (~unlocked[:, oi])
                     bad_tool = fresh & unlocked[:, oi] & (tool_id != self.obj_attrs[:, oi, 3])
                     good = fresh & unlocked[:, oi] & (tool_id == self.obj_attrs[:, oi, 3])
-                    wrong_fault = wrong_fault | bad_order | bad_tool
-                    progress_bonus = progress_bonus + 2.0 * good.float()
+                    flt_a[:, ai] = flt_a[:, ai] | bad_order | bad_tool
+                    good_a[:, ai] = good_a[:, ai] + good.float()
                     self.st_done[:, oi] = self.st_done[:, oi] | good
 
         # Advance moving patrol drones (bounce across x=8..12)
@@ -491,31 +585,40 @@ class TacticalStation20:
             self.patrol_x[:, pi] = nx.clamp(8, 12)
 
         self.steps = self.steps + 1
-        battery_dead = (self.energy[:, 0] <= 0.0) | (self.energy[:, 1] <= 0.0)
+        bat_a = self.energy <= 0.0
+
+        wrong_fault = flt_a.any(dim=-1)
+        hit_red = red_a.any(dim=-1)
+        hit_patrol = pat_a.any(dim=-1)
+        battery_dead = bat_a.any(dim=-1)
+
         fail = wrong_fault | hit_red | hit_patrol | battery_dead
         win = self.st_done[:, 0] & self.st_done[:, 1] & self.st_done[:, 2] & (~fail)
         timeout = (self.steps >= self.cfg.max_steps) & (~win) & (~fail)
         done = win | fail | timeout
 
         phase_flip = (self.st_done != prev_done).any(dim=-1)
-        curr_dist = self._compute_team_dist()
+        curr_dist = self._compute_agent_dists()
+        zero_mask = (done | phase_flip).unsqueeze(-1)
         shaping = torch.where(
-            done | phase_flip,
+            zero_mask,
             torch.zeros_like(curr_dist),
-            0.12 * (self.prev_team_dist - curr_dist),
+            0.14 * (self.prev_agent_dist - curr_dist),
         )
-        self.prev_team_dist = curr_dist
+        self.prev_agent_dist = curr_dist
 
+        # Failure penalties (>=1.2) exceed waiting at red gates so agents never suicide early
         reward = (
-            -0.02
-            - 0.04 * hit_wall_cnt
+            -0.015
+            - 0.04 * hw_a
             + shaping
-            + progress_bonus
-            + 6.0 * win.float()
-            - 0.9 * wrong_fault.float()
-            - 0.6 * hit_red.float()
-            - 0.6 * hit_patrol.float()
-            - 0.8 * battery_dead.float()
+            + refill_a
+            + 3.0 * good_a
+            + 6.0 * win.float().unsqueeze(-1)
+            - 1.0 * flt_a.float()
+            - 1.5 * red_a.float()
+            - 1.5 * pat_a.float()
+            - 1.2 * bat_a.float()
         )
 
         info = {
