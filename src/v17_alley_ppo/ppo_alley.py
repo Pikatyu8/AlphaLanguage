@@ -115,7 +115,7 @@ def train_alley_ppo(
     spec = init_spec if init_spec is not None else SpecialistActor(cfg.hidden_dim).to(device)
     critic = AlleyCentralCritic(cfg.hidden_dim).to(device)
 
-    lr = cfg.ppo_lr * 0.6 if resume else cfg.ppo_lr
+    lr = cfg.ppo_lr * 0.45 if resume else cfg.ppo_lr
     total_updates = num_updates if num_updates is not None else cfg.ppo_updates
     all_params = list(scout.parameters()) + list(spec.parameters()) + list(critic.parameters())
     opt = torch.optim.AdamW(all_params, lr=lr)
@@ -144,7 +144,7 @@ def train_alley_ppo(
     for update in range(1, total_updates + 1):
         frac = (update - 1) / max(1, total_updates - 1)
         if resume:
-            ent_coef = 0.008 + (0.002 - 0.008) * frac
+            ent_coef = 0.005 + (0.001 - 0.005) * frac
         else:
             ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
 
@@ -415,6 +415,18 @@ def evaluate_alley_ppo(
     decoy_pass = (
         sum(1 for e in decoy_eps if e["win"]) / len(decoy_eps) if decoy_eps else 0.0
     )
+    to_eps = [e for e in finished if e["to"]]
+    to_found = sum(e["found"] for e in to_eps) / max(1, len(to_eps)) if to_eps else 0.0
+    to_saw_tgt = (
+        sum(
+            1
+            for e in to_eps
+            if any(fr["hs"] and fr["si"] == e["tgt_idx"] for fr in e["frames"])
+        )
+        / max(1, len(to_eps))
+        if to_eps
+        else 0.0
+    )
     return (
         {
             "win": sum(1 for e in finished if e["win"]) / n,
@@ -424,6 +436,8 @@ def evaluate_alley_ppo(
             "found": sum(e["found"] for e in finished) / n,
             "decoy_pass": decoy_pass,
             "decoy_n": float(len(decoy_eps)),
+            "to_found": to_found,
+            "to_saw_tgt": to_saw_tgt,
         },
         finished,
     )
@@ -512,6 +526,11 @@ def _print_report(st_on: Dict[str, float], st_off: Dict[str, float]):
         f"avgLen={st_on['len']:.1f} | avgFound={st_on['found']:.2f}/8 | "
         f"DecoyPassed={st_on['decoy_pass']*100:.1f}% (n={int(st_on['decoy_n'])})"
     )
+    if st_on["to"] > 0.0:
+        print(
+            f"  TIMEOUT diag: avgFound={st_on['to_found']:.2f}/8 | "
+            f"sawTargetInLOS={st_on['to_saw_tgt']*100:.1f}%"
+        )
 
 
 def run_alley_ppo_mode(

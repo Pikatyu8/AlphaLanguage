@@ -473,7 +473,7 @@ class AlleyPPOConfig:
     seed: int = 42
     num_maps: int = 24
     num_envs: int = 256
-    max_steps: int = 240
+    max_steps: int = 280
     hidden_dim: int = 160
 
     # Stage 1: Compact v2 syllable listener for Scout radio reports
