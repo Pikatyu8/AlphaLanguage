@@ -11,6 +11,7 @@ import torch.nn.functional as F
 from src.core.config import AmbientConfig, DiscourseConfig
 from src.core.metrics import compute_macro_f1, compute_mcc
 from src.v9_lexicon2k.grammar import (
+    ARITY_KEYS,
     NUMBER_KEYS,
     PAD_TOK,
     SPACE_TOK,
@@ -26,6 +27,7 @@ from src.v11_ambient.ambient_vocab import (
     HEAD_DIMS,
     HEAD_NAMES,
     HEAD_SPECS,
+    MOOD_KEYS,
     AmbientLexicon,
 )
 from src.v12_ambient_world.cli_world import LANDMARK_HEADS
@@ -70,6 +72,7 @@ def generate_ood_world(num_landmarks: int = 3) -> WorldState:
 
         size_w = random.choice(AXIS_LOOKUP["size"][0])
         col_w = random.choice([""] + AXIS_LOOKUP["color"][0])
+        nov_w = random.choice([""] + AXIS_LOOKUP["novelty"][0])
         verb_w = random.choice(AXIS_LOOKUP["verb"][0])
         num_idx = random.choices(range(len(NUMBER_KEYS)), weights=[25, 18, 25, 12, 18, 0], k=1)[0]
         landmarks.append(
@@ -84,6 +87,9 @@ def generate_ood_world(num_landmarks: int = 3) -> WorldState:
                 number_idx=num_idx,
                 size_word=size_w,
                 color_word=col_w,
+                novelty_word=nov_w,
+                arity_idx=random.randrange(len(ARITY_KEYS)),
+                voice=random.randrange(2),
                 verb_word=verb_w,
                 polarity=random.randrange(2),
             )
@@ -93,7 +99,10 @@ def generate_ood_world(num_landmarks: int = 3) -> WorldState:
         obs_x=0,
         obs_y=0,
         obs_dir=random.randrange(4),
+        mood_idx=random.randrange(len(MOOD_KEYS)),
         tense_idx=random.randrange(len(TENSE_KEYS)),
+        temp_nom=random.randrange(2),
+        light_adv=random.randrange(2),
         time_word=time_w,
         weather_word=weather_w,
         humidity_word=hum_w,
@@ -287,7 +296,7 @@ def evaluate_discourse(
         # Coreference subset on S_Pro_ko (axes NOT spoken in S_Pro!)
         coref_acc = 0.0
         if si == 3:
-            c_axes = ["landmark", "number", "size", "color", "verb"]
+            c_axes = ["landmark", "number", "size", "color", "novelty", "arity", "voice", "verb"]
             c_ok = sum(
                 1
                 for i in idxs

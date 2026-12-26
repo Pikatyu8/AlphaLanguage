@@ -27,8 +27,8 @@ from src.v12_ambient_world.world_gen import (
 )
 
 LANDMARK_HEADS = [
-    "landmark", "number", "size", "color", "polarity",
-    "verb", "position", "distance", "perspective",
+    "landmark", "number", "size", "color", "novelty", "arity",
+    "voice", "polarity", "verb", "position", "distance", "perspective",
 ]
 
 def _print_interlinear(al_words: List[str], en_gloss: List[str], width: int = 8):
@@ -129,16 +129,18 @@ def run_grounded_benchmark(
     print("\n" + "=" * 78)
     print(f"ZERO-SHOT GROUNDED BENCHMARK ({num_worlds} procedural worlds -> bin/alpha_ambient.bin)")
     print("=" * 78)
+    total_h = len(HEAD_NAMES)
+    lm_h = len(LANDMARK_HEADS)
     print(
-        f"  S1 Full (all 16 axes):      Exact={e1*100:5.1f}% | MeanAcc={a1*100:5.1f}% | "
+        f"  S1 Full (all {total_h} axes):      Exact={e1*100:5.1f}% | MeanAcc={a1*100:5.1f}% | "
         f"F1={f1_1:.3f} | MCC={m1:.3f}"
     )
     print(
-        f"  S2 Ellipsis (all 16 axes):  Exact={e2_all*100:5.1f}% | MeanAcc={a2_all*100:5.1f}%  "
+        f"  S2 Ellipsis (all {total_h} axes):  Exact={e2_all*100:5.1f}% | MeanAcc={a2_all*100:5.1f}%  "
         "(expected drop: env header omitted!)"
     )
     print(
-        f"  S2 Ellipsis (9 landmark):   Exact={e2_lm*100:5.1f}% | MeanAcc={a2_lm*100:5.1f}% | "
+        f"  S2 Ellipsis ({lm_h} landmark):  Exact={e2_lm*100:5.1f}% | MeanAcc={a2_lm*100:5.1f}% | "
         f"F1={f1_2lm:.3f} | MCC={m2_lm:.3f}"
     )
 
@@ -162,8 +164,9 @@ def _show_world_narration(
                 for k in HEAD_NAMES
                 if pred[k] != sc[k]
             ]
+            total_h = len(HEAD_NAMES)
             print(
-                f"    Listener S1: {'16/16 OK' if not diffs else 'DIFF: ' + ', '.join(diffs)}"
+                f"    Listener S1: {f'{total_h}/{total_h} OK' if not diffs else 'DIFF: ' + ', '.join(diffs)}"
             )
 
 def run_ambient_world_mode(device: torch.device, ckpt_path: str | None):

@@ -5,7 +5,7 @@ from typing import Dict, List
 import torch
 
 from src.core.config import AmbientConfig
-from src.v9_lexicon2k.grammar import GRAMMAR_MARKERS, NUMBER_KEYS, TENSE_KEYS, encode_phrase_syllables
+from src.v9_lexicon2k.grammar import GRAMMAR_MARKERS, encode_phrase_syllables
 from src.v11_ambient.ambient_net import (
     AmbientListener,
     evaluate_ambient_listener,
@@ -42,12 +42,11 @@ def _print_per_axis(per_axis: Dict[str, tuple[float, float, float]]):
 
 def _print_ambient_lexicon(lex: AmbientLexicon):
     print("\n" + "=" * 78)
-    print("AMBIENT DESCRIPTION LEXICON (Strictly disjoint roots from lexicon_2k.json)")
+    print("AMBIENT DESCRIPTION LEXICON (Strictly disjoint roots + ALL 23 u-markers)")
     print("=" * 78)
-    print("\n[Grammar u-markers used]")
-    for k in TENSE_KEYS + NUMBER_KEYS + ["NEG", "ADJ"]:
-        m, grp, desc = GRAMMAR_MARKERS[k]
-        print(f"  {m:4s} = {k:6s} [{grp:8s}] {desc}")
+    print(f"\n[Grammar u-markers used ({len(GRAMMAR_MARKERS)})]")
+    for k, (m, grp, desc) in GRAMMAR_MARKERS.items():
+        print(f"  {m:4s} = {k:8s} [{grp:8s}] {desc}")
     for axis, words, omit, adj_set in LEXICAL_AXES:
         tag = " (optional)" if omit else ""
         print(f"\n[{axis}{tag}]")
@@ -77,6 +76,7 @@ def _show_samples(
     device: torch.device,
     count: int = 5,
 ):
+    total_h = len(HEAD_NAMES)
     print("\n" + "=" * 78)
     print(f"SAMPLE AMBIENT DESCRIPTIONS ({count} random scenes + live listener check)")
     print("=" * 78)
@@ -89,7 +89,7 @@ def _show_samples(
             for k in HEAD_NAMES
             if pred[k] != sc[k]
         ]
-        status = "16/16 OK" if not mismatches else "DIFF: " + ", ".join(mismatches)
+        status = f"{total_h}/{total_h} OK" if not mismatches else "DIFF: " + ", ".join(mismatches)
         print(f"\n[{idx}] {summary}")
         _print_interlinear(al_words, en_gloss)
         print(f"  Listener: {status}")
@@ -131,7 +131,10 @@ def _quiz_ambient(lex: AmbientLexicon, cfg: AmbientConfig):
             continue
 
         quiz_axes = random.sample(
-            ["weather", "temperature", "light", "landmark", "position", "distance", "size", "perspective"],
+            [
+                "mood", "weather", "temperature", "light", "landmark",
+                "novelty", "arity", "voice", "position", "distance", "size", "perspective",
+            ],
             3,
         )
         for ax in quiz_axes:
@@ -160,11 +163,13 @@ def run_ambient_mode(device: torch.device, eval_only: bool, ckpt_path: str | Non
         torch.cuda.manual_seed_all(cfg.seed)
 
     lex = load_ambient_lexicon()
+    root_cnt = sum(len(w) for _, w, _, _ in LEXICAL_AXES)
+    total_h = len(HEAD_NAMES)
     gpu_name = torch.cuda.get_device_name(0) if device.type == "cuda" else "CPU"
     print(f"Starting AlphaLanguage Ambient Descriptions on {device} ({gpu_name})")
     print(
-        f"Loaded {sum(len(w) for _, w, _, _ in LEXICAL_AXES)} disjoint roots "
-        f"across {len(LEXICAL_AXES)} lexical axes (+ tense/number/polarity/ADJ u-markers)."
+        f"Loaded {root_cnt} disjoint roots across {len(LEXICAL_AXES)} lexical axes "
+        f"(+ all {len(GRAMMAR_MARKERS)} u-markers, {total_h} heads)."
     )
 
     if eval_only:
@@ -176,7 +181,7 @@ def run_ambient_mode(device: torch.device, eval_only: bool, ckpt_path: str | Non
         x_ev, y_ev = generate_ambient_dataset(lex, cfg.eval_scenes, cfg)
         st, per_axis = evaluate_ambient_listener(model, x_ev, y_ev, device)
         print(
-            f"\nEVAL ({cfg.eval_scenes} unseen scenes): Exact16={st['exact_acc']*100:.1f}% | "
+            f"\nEVAL ({cfg.eval_scenes} unseen scenes): Exact{total_h}={st['exact_acc']*100:.1f}% | "
             f"MeanAcc={st['mean_acc']*100:.1f}% | MinAcc={st['min_acc']*100:.1f}% | "
             f"MeanF1={st['mean_f1']:.3f} | MeanMCC={st['mean_mcc']:.3f}"
         )
@@ -191,7 +196,7 @@ def run_ambient_mode(device: torch.device, eval_only: bool, ckpt_path: str | Non
     print("1 - Generate 5 fresh scenes + interlinear gloss + listener check")
     print("2 - Scene builder (choose axes -> AlphaLang + round-trip check)")
     print("3 - Comprehension quiz (3 random axes per scene)")
-    print("4 - Print full ambient lexicon (87 roots + u-markers)")
+    print(f"4 - Print full ambient lexicon ({root_cnt} roots + {len(GRAMMAR_MARKERS)} u-markers)")
     print("5 - Stress test listener on 1,000 unseen random scenes")
     print("q - Quit")
     print("=" * 78)
@@ -212,7 +217,7 @@ def run_ambient_mode(device: torch.device, eval_only: bool, ckpt_path: str | Non
             xs, ys = generate_ambient_dataset(lex, 1000, cfg)
             st, pa = evaluate_ambient_listener(model, xs, ys, device)
             print(
-                f"\nSTRESS TEST (1,000 unseen): Exact16={st['exact_acc']*100:.1f}% | "
+                f"\nSTRESS TEST (1,000 unseen): Exact{total_h}={st['exact_acc']*100:.1f}% | "
                 f"MeanAcc={st['mean_acc']*100:.1f}% | MinAcc={st['min_acc']*100:.1f}% | "
                 f"MeanF1={st['mean_f1']:.3f} | MeanMCC={st['mean_mcc']:.3f}"
             )
