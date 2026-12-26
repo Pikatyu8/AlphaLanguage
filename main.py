@@ -52,6 +52,7 @@ from src.v13_discourse.cli_discourse import run_discourse_mode
 from src.v14_ma_tactical.ppo_tac import run_tactical_mode
 from src.v15_recursive_syntax.cli_syntax import run_recursive_syntax_mode
 from src.v16_compact_lang.cli_compact import run_compact_mode
+from src.v17_alley_ppo.ppo_alley import run_alley_ppo_mode
 
 
 def set_seed(seed: int):
@@ -222,7 +223,7 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["compact", "recursive", "ambient-trainer", "tactical", "discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
+        choices=["alley-ppo", "compact", "recursive", "ambient-trainer", "tactical", "discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
         default="ambient",
         help="Experiment mode",
     )
@@ -255,6 +256,8 @@ def main():
         run_trainer_ambient_mode()
     elif args.mode == "discourse":
         run_discourse_mode(device, args.eval_only, args.ckpt)
+    elif args.mode == "alley-ppo":
+        run_alley_ppo_mode(device, args.eval_only, args.ckpt, resume=args.resume)
     elif args.mode == "compact":
         run_compact_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "recursive":
