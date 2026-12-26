@@ -136,8 +136,8 @@ def generate_world(num_landmarks: int = 3) -> WorldState:
                 used_cells.add((lx, ly))
                 break
 
-        # Keep "NONE" rare in grounded worlds so physical map stays faithful
-        num_idx = random.choices(range(len(NUMBER_KEYS)), weights=[25, 18, 25, 12, 18, 2], k=1)[0]
+        # Exclude "NONE" in grounded worlds so every landmark drawn on the map exists
+        num_idx = random.choices(range(len(NUMBER_KEYS)), weights=[25, 18, 25, 12, 18, 0], k=1)[0]
         pol = 1 if (num_idx == 5 or random.random() < 0.15) else 0
         landmarks.append(
             LandmarkObj(
