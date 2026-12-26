@@ -474,14 +474,19 @@ class AlleyExplorerEnv:
         newly_lm = (self.discovered.sum(dim=-1) - prev_disc_cnt).clamp(min=0).float()
 
         r_scout = (
-            -0.01
+            -0.005
             - 0.04 * hw.float()
-            + 0.06 * newly_exp
-            + 0.50 * newly_lm
+            + 0.08 * newly_exp
+            + 0.60 * newly_lm
             + 6.0 * win.float()
-            - 0.30 * wrong_lock.float()
         )
-        r_spec = -0.01 + 6.0 * win.float() - 2.0 * wrong_lock.float()
+        # Immediate per-report decision reward for Specialist (paired with gamma_spec=0.0):
+        # target seen -> CONFIRM=+5.0, WAIT=-2.0 | non-target/empty -> CONFIRM=-5.0, WAIT=+0.1
+        r_spec = torch.where(
+            is_true_tgt,
+            torch.where(confirm, torch.full_like(r_scout, 5.0), torch.full_like(r_scout, -2.0)),
+            torch.where(confirm, torch.full_like(r_scout, -5.0), torch.full_like(r_scout, 0.1)),
+        )
         reward = torch.stack([r_scout, r_spec], dim=-1)
 
         info = {

@@ -488,7 +488,7 @@ class AlleyPPOConfig:
     listener_lr: float = 1e-3
 
     # Stage 2: Cooperative Fog-of-War PPO
-    ppo_updates: int = 220
+    ppo_updates: int = 100
     ppo_epochs: int = 3
     ppo_minibatches: int = 4
     ppo_lr: float = 3.5e-4

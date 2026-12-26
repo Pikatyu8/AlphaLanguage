@@ -61,6 +61,10 @@ class SpecialistActor(nn.Module):
             nn.GELU(),
         )
         self.act_head = nn.Linear(hidden_dim, 2)    # 0=WAIT, 1=CONFIRM_TARGET
+        with torch.no_grad():
+            # Start cautious (P(WAIT) ~ 99%) so Scout can actually reach dark nooks on update 1
+            self.act_head.bias[0] = 2.5
+            self.act_head.bias[1] = -2.5
         self.reply_head = nn.Linear(hidden_dim, 4)  # 0='.', 1='keouki', 2='u', 3='oke'
 
     def forward(
@@ -140,7 +144,8 @@ def train_alley_ppo(
         buf_sa = torch.zeros((T, B), dtype=torch.long, device=device)
         buf_pa = torch.zeros((T, B), dtype=torch.long, device=device)
         buf_rp = torch.zeros((T, B), dtype=torch.long, device=device)
-        buf_lp = torch.zeros((T, B), device=device)
+        buf_lps = torch.zeros((T, B), device=device)
+        buf_lpp = torch.zeros((T, B), device=device)
         buf_val = torch.zeros((T, B, 2), device=device)
         buf_rew = torch.zeros((T, B, 2), device=device)
         buf_dn = torch.zeros((T, B), dtype=torch.bool, device=device)
@@ -162,7 +167,8 @@ def train_alley_ppo(
                 buf_sa[t] = sa
                 buf_pa[t] = pa
                 buf_rp[t] = rp
-                buf_lp[t] = lp_s + lp_p
+                buf_lps[t] = lp_s
+                buf_lpp[t] = lp_p
                 buf_val[t] = val
                 buf_rew[t] = rew
                 buf_dn[t] = done
@@ -179,16 +185,19 @@ def train_alley_ppo(
             _, _, next_co = env.get_obs()
             next_val = critic(next_co)
 
+        # Scout uses discounted exploration GAE (gamma); Specialist uses immediate decision credit (gamma=0)
         adv = torch.zeros((T, B, 2), device=device)
-        last_gae = torch.zeros((B, 2), device=device)
+        last_gae_s = torch.zeros((B,), device=device)
         for t in reversed(range(T)):
-            nt = (~buf_dn[t]).float().unsqueeze(-1)
-            nv = next_val if t == T - 1 else buf_val[t + 1]
-            delta = buf_rew[t] + cfg.gamma * nv * nt - buf_val[t]
-            last_gae = delta + cfg.gamma * cfg.gae_lambda * nt * last_gae
-            adv[t] = last_gae
+            nt_s = (~buf_dn[t]).float()
+            nv_s = next_val[:, 0] if t == T - 1 else buf_val[t + 1, :, 0]
+            delta_s = buf_rew[t, :, 0] + cfg.gamma * nv_s * nt_s - buf_val[t, :, 0]
+            last_gae_s = delta_s + cfg.gamma * cfg.gae_lambda * nt_s * last_gae_s
+            adv[t, :, 0] = last_gae_s
+            adv[t, :, 1] = buf_rew[t, :, 1] - buf_val[t, :, 1]
         ret = adv + buf_val
-        team_adv = adv.mean(dim=-1)
+        adv_s = adv[:, :, 0]
+        adv_p = adv[:, :, 1]
 
         flat_so = buf_so.reshape(T * B, SCOUT_OBS_DIM)
         flat_po = buf_po.reshape(T * B, SPEC_OBS_DIM)
@@ -196,8 +205,10 @@ def train_alley_ppo(
         flat_sa = buf_sa.reshape(T * B)
         flat_pa = buf_pa.reshape(T * B)
         flat_rp = buf_rp.reshape(T * B)
-        flat_lp = buf_lp.reshape(T * B)
-        flat_adv = ((team_adv - team_adv.mean()) / (team_adv.std() + 1e-8)).reshape(T * B)
+        flat_lps = buf_lps.reshape(T * B)
+        flat_lpp = buf_lpp.reshape(T * B)
+        flat_adv_s = ((adv_s - adv_s.mean()) / (adv_s.std() + 1e-8)).reshape(T * B)
+        flat_adv_p = ((adv_p - adv_p.mean()) / (adv_p.std() + 1e-8)).reshape(T * B)
         flat_ret = ret.reshape(T * B, 2)
 
         # Semantic target for Specialist Compact v2 reply derived strictly from belief probs (no GT leak!)
@@ -229,11 +240,21 @@ def train_alley_ppo(
                     flat_po[mb], act_taken=flat_pa[mb], reply_taken=flat_rp[mb]
                 )
                 vn = critic(flat_co[mb])
-                ratio = ((lp_sn + lp_pn) - flat_lp[mb]).exp()
-                pg1 = -flat_adv[mb] * ratio
-                pg2 = -flat_adv[mb] * ratio.clamp(1.0 - cfg.clip_eps, 1.0 + cfg.clip_eps)
+
+                # Independent MAPPO surrogate losses so agents do not corrupt each other's credit
+                ratio_s = (lp_sn - flat_lps[mb]).exp()
+                pg_s = torch.maximum(
+                    -flat_adv_s[mb] * ratio_s,
+                    -flat_adv_s[mb] * ratio_s.clamp(1.0 - cfg.clip_eps, 1.0 + cfg.clip_eps),
+                ).mean()
+                ratio_p = (lp_pn - flat_lpp[mb]).exp()
+                pg_p = torch.maximum(
+                    -flat_adv_p[mb] * ratio_p,
+                    -flat_adv_p[mb] * ratio_p.clamp(1.0 - cfg.clip_eps, 1.0 + cfg.clip_eps),
+                ).mean()
                 loss = (
-                    torch.maximum(pg1, pg2).mean()
+                    pg_s
+                    + pg_p
                     + cfg.vf_coef * ((vn - flat_ret[mb]) ** 2).mean()
                     - ent_coef * (ent_s + ent_p).mean()
                     + cfg.reply_anchor_coef * F.cross_entropy(r_lg, reply_tgt[mb])
@@ -248,7 +269,7 @@ def train_alley_ppo(
             fps = int((update * B * T) / max(el, 1e-6))
             den = max(1, r_eps)
             wf = r_win / den
-            if update >= 40 and r_eps >= 150 and wf > best_win:
+            if update >= 20 and r_eps >= 150 and wf > best_win:
                 best_win = wf
                 best_state = {
                     "scout": {k: v.detach().cpu().clone() for k, v in scout.state_dict().items()},
