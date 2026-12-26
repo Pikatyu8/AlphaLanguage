@@ -172,6 +172,9 @@ class AlleyExplorerEnv:
         self.q_dst = torch.zeros((self.B,), dtype=torch.long, device=device)
         self.dec_probs = torch.zeros((self.B, ALLEY_PROB_DIM), device=device)
         self.prev_report_sig = torch.full((self.B,), -1, dtype=torch.long, device=device)
+        self.cur_has_unseen = torch.zeros((self.B,), dtype=torch.bool, device=device)
+        self.cur_goal_cid = torch.full((self.B,), -1, dtype=torch.long, device=device)
+        self.cur_goal_dist = torch.zeros((self.B,), device=device)
 
         self.reset_all()
 
@@ -208,8 +211,8 @@ class AlleyExplorerEnv:
 
     def _compute_frontier_info(
         self, idx: torch.Tensor
-    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
-        """Return (nav_ego [K,2], has_unseen [K], q_pos [K], q_dst [K]) toward nearest unexplored floor."""
+    ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Return (nav_ego, has_unseen, q_pos, q_dst, goal_cid, goal_dist) toward nearest unexplored floor."""
         K = idx.numel()
         b_k = torch.arange(K, device=self.device)
         m_k = self.map_id[idx]
@@ -246,7 +249,8 @@ class AlleyExplorerEnv:
         nav_ego = torch.stack(
             [(step_v * fwd_f).sum(dim=-1), (step_v * right_f).sum(dim=-1)], dim=-1
         ) * has_unseen.float().unsqueeze(-1)
-        return nav_ego, has_unseen, q_pos, q_dst
+        goal_dist = torch.where(has_unseen, d_cur[b_k, goal_cid], torch.zeros_like(d_cur[:, 0]))
+        return nav_ego, has_unseen, q_pos, q_dst, goal_cid, goal_dist
 
     @torch.no_grad()
     def _update_sight_and_comms(self, idx: torch.Tensor, force: bool = False):
@@ -277,7 +281,7 @@ class AlleyExplorerEnv:
         s_ty = lm_yx[b_k, s_idx, 0]
         s_tx = lm_yx[b_k, s_idx, 1]
         s_pos, s_dst = self._rel_pos_dst_batch(idx, s_ty, s_tx)
-        _, _, qp, qd = self._compute_frontier_info(idx)
+        _, has_u, qp, qd, gc, gd = self._compute_frontier_info(idx)
 
         self.has_sight[idx] = has_s
         self.sight_idx[idx] = s_idx
@@ -285,6 +289,9 @@ class AlleyExplorerEnv:
         self.sight_dst[idx] = s_dst
         self.q_pos[idx] = qp
         self.q_dst[idx] = qd
+        self.cur_has_unseen[idx] = has_u
+        self.cur_goal_cid[idx] = gc
+        self.cur_goal_dist[idx] = gd
 
         sig = (
             has_s.long() * 10000
@@ -402,7 +409,7 @@ class AlleyExplorerEnv:
         w_f = self.walls_bank[self.map_id, fy, fx].float().unsqueeze(-1)
         w_l = self.walls_bank[self.map_id, ly, lx].float().unsqueeze(-1)
         w_r = self.walls_bank[self.map_id, ry, rx].float().unsqueeze(-1)
-        nav_ego, has_unseen, _, _ = self._compute_frontier_info(all_idx)
+        nav_ego, has_unseen, _, _, _, _ = self._compute_frontier_info(all_idx)
         disc_frac = self.discovered.float().mean(dim=-1, keepdim=True)
         reply_oh = F.one_hot(self.spec_reply, num_classes=4).float()
 
@@ -441,6 +448,8 @@ class AlleyExplorerEnv:
         # scout_act: 0=L, 1=F, 2=R, 3=W | spec_act: 0=WAIT, 1=CONFIRM_TARGET
         prev_exp_cnt = self.explored.sum(dim=(1, 2))
         prev_disc_cnt = self.discovered.sum(dim=-1)
+        prev_gc = self.cur_goal_cid.clone()
+        prev_gd = self.cur_goal_dist.clone()
 
         is_l = scout_act == 0
         is_f = scout_act == 1
@@ -473,9 +482,16 @@ class AlleyExplorerEnv:
         newly_exp = (self.explored.sum(dim=(1, 2)) - prev_exp_cnt).clamp(min=0, max=10).float()
         newly_lm = (self.discovered.sum(dim=-1) - prev_disc_cnt).clamp(min=0).float()
 
+        same_goal = (self.cur_goal_cid == prev_gc) & (~done) & self.cur_has_unseen
+        nav_shaping = torch.where(
+            same_goal,
+            0.08 * (prev_gd - self.cur_goal_dist).clamp(-2.0, 2.0),
+            torch.zeros_like(prev_gd),
+        )
         r_scout = (
             -0.005
             - 0.04 * hw.float()
+            + nav_shaping
             + 0.08 * newly_exp
             + 0.60 * newly_lm
             + 6.0 * win.float()

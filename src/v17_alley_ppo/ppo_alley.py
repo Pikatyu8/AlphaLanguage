@@ -105,21 +105,28 @@ def train_alley_ppo(
     tables: ScoutReportTables,
     cfg: AlleyPPOConfig,
     device: torch.device,
+    init_scout: ScoutActor | None = None,
+    init_spec: SpecialistActor | None = None,
+    resume: bool = False,
+    num_updates: int | None = None,
 ) -> Tuple[ScoutActor, SpecialistActor]:
     env = AlleyExplorerEnv(cfg, listener, tables, device)
-    scout = ScoutActor(cfg.hidden_dim).to(device)
-    spec = SpecialistActor(cfg.hidden_dim).to(device)
+    scout = init_scout if init_scout is not None else ScoutActor(cfg.hidden_dim).to(device)
+    spec = init_spec if init_spec is not None else SpecialistActor(cfg.hidden_dim).to(device)
     critic = AlleyCentralCritic(cfg.hidden_dim).to(device)
 
+    lr = cfg.ppo_lr * 0.6 if resume else cfg.ppo_lr
+    total_updates = num_updates if num_updates is not None else cfg.ppo_updates
     all_params = list(scout.parameters()) + list(spec.parameters()) + list(critic.parameters())
-    opt = torch.optim.AdamW(all_params, lr=cfg.ppo_lr)
+    opt = torch.optim.AdamW(all_params, lr=lr)
 
     B = cfg.num_envs
     T = cfg.max_steps
     mb_size = (T * B) // cfg.ppo_minibatches
 
+    tag = f"RESUME, lr={lr:.1e}, critic-warmup=6" if resume else f"fresh, lr={lr:.1e}"
     print(
-        f"\nStage 2: 41x21 Alley Fog-of-War Multi-Agent PPO "
+        f"\nStage 2: 41x21 Alley Fog-of-War Multi-Agent PPO ({tag}) "
         f"({B} envs, max_steps={T}, duplicate-kind decoys ON)\n"
     )
     print(
@@ -134,9 +141,12 @@ def train_alley_ppo(
     best_win = -1.0
     best_state: Dict[str, Dict[str, torch.Tensor]] | None = None
 
-    for update in range(1, cfg.ppo_updates + 1):
-        frac = (update - 1) / max(1, cfg.ppo_updates - 1)
-        ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
+    for update in range(1, total_updates + 1):
+        frac = (update - 1) / max(1, total_updates - 1)
+        if resume:
+            ent_coef = 0.008 + (0.002 - 0.008) * frac
+        else:
+            ent_coef = cfg.ent_coef_start + (cfg.ent_coef_end - cfg.ent_coef_start) * frac
 
         buf_so = torch.zeros((T, B, SCOUT_OBS_DIM), device=device)
         buf_po = torch.zeros((T, B, SPEC_OBS_DIM), device=device)
@@ -252,19 +262,24 @@ def train_alley_ppo(
                     -flat_adv_p[mb] * ratio_p,
                     -flat_adv_p[mb] * ratio_p.clamp(1.0 - cfg.clip_eps, 1.0 + cfg.clip_eps),
                 ).mean()
-                loss = (
-                    pg_s
-                    + pg_p
-                    + cfg.vf_coef * ((vn - flat_ret[mb]) ** 2).mean()
-                    - ent_coef * (ent_s + ent_p).mean()
-                    + cfg.reply_anchor_coef * F.cross_entropy(r_lg, reply_tgt[mb])
-                )
+                vf_loss = ((vn - flat_ret[mb]) ** 2).mean()
+                if resume and update <= 6:
+                    # Calibrate fresh critic before shifting the resumed policy weights
+                    loss = cfg.vf_coef * vf_loss
+                else:
+                    loss = (
+                        pg_s
+                        + pg_p
+                        + cfg.vf_coef * vf_loss
+                        - ent_coef * (ent_s + ent_p).mean()
+                        + cfg.reply_anchor_coef * F.cross_entropy(r_lg, reply_tgt[mb])
+                    )
                 opt.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(all_params, 1.0)
                 opt.step()
 
-        if update % 20 == 0 or update == cfg.ppo_updates:
+        if update % 20 == 0 or update == total_updates:
             el = time.time() - t0
             fps = int((update * B * T) / max(el, 1e-6))
             den = max(1, r_eps)
@@ -276,7 +291,7 @@ def train_alley_ppo(
                     "spec": {k: v.detach().cpu().clone() for k, v in spec.state_dict().items()},
                 }
             print(
-                f"{f'{update}/{cfg.ppo_updates}':<9} | {100.0*wf:5.1f}% | "
+                f"{f'{update}/{total_updates}':<9} | {100.0*wf:5.1f}% | "
                 f"{100.0*r_wl/den:5.1f}% | {100.0*r_to/den:4.1f}% | "
                 f"{r_fnd/den:5.2f} | {100.0*r_dec/den:5.1f}% | {r_len/den:5.1f} | "
                 f"{fps:6d} | {el:5.1f}s"
@@ -499,7 +514,12 @@ def _print_report(st_on: Dict[str, float], st_off: Dict[str, float]):
     )
 
 
-def run_alley_ppo_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_alley_ppo_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    resume: bool = False,
+):
     cfg = AlleyPPOConfig()
     if ckpt_path is not None:
         cfg.ckpt_path = ckpt_path
@@ -527,6 +547,27 @@ def run_alley_ppo_mode(device: torch.device, eval_only: bool, ckpt_path: str | N
         scout.load_state_dict(payload["scout"])
         spec.load_state_dict(payload["spec"])
         print(f"Loaded model binary from '{cfg.ckpt_path}'")
+    elif resume:
+        if not os.path.exists(cfg.ckpt_path):
+            raise FileNotFoundError(
+                f"Checkpoint '{cfg.ckpt_path}' not found. Run without --resume first."
+            )
+        payload = torch.load(cfg.ckpt_path, map_location=device, weights_only=True)
+        scout = ScoutActor(cfg.hidden_dim).to(device)
+        spec = SpecialistActor(cfg.hidden_dim).to(device)
+        scout.load_state_dict(payload["scout"])
+        spec.load_state_dict(payload["spec"])
+        print(f"Loaded model binary from '{cfg.ckpt_path}' for resume")
+        scout, spec = train_alley_ppo(
+            listener,
+            tables,
+            cfg,
+            device,
+            init_scout=scout,
+            init_spec=spec,
+            resume=True,
+            num_updates=cfg.ppo_updates,
+        )
     else:
         scout, spec = train_alley_ppo(listener, tables, cfg, device)
 

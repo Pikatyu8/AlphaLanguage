@@ -257,7 +257,7 @@ def main():
     elif args.mode == "discourse":
         run_discourse_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "alley-ppo":
-        run_alley_ppo_mode(device, args.eval_only, args.ckpt)
+        run_alley_ppo_mode(device, args.eval_only, args.ckpt, resume=args.resume)
     elif args.mode == "compact":
         run_compact_mode(device, args.eval_only, args.ckpt)
     elif args.mode == "recursive":

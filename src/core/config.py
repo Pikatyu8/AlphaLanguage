@@ -473,7 +473,7 @@ class AlleyPPOConfig:
     seed: int = 42
     num_maps: int = 24
     num_envs: int = 256
-    max_steps: int = 160
+    max_steps: int = 240
     hidden_dim: int = 160
 
     # Stage 1: Compact v2 syllable listener for Scout radio reports
@@ -488,7 +488,7 @@ class AlleyPPOConfig:
     listener_lr: float = 1e-3
 
     # Stage 2: Cooperative Fog-of-War PPO
-    ppo_updates: int = 100
+    ppo_updates: int = 120
     ppo_epochs: int = 3
     ppo_minibatches: int = 4
     ppo_lr: float = 3.5e-4
