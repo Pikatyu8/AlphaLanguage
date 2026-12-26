@@ -24,7 +24,7 @@ python main.py
 If you are using the pre-built release (`AlphaLanguage-win64.zip`), extract the archive and run `AlphaLanguage.exe` from the terminal (PowerShell or CMD). Ensure that the `agent_wiki` and `bin` folders remain in the same directory as the `.exe` file.
 
 ### Basic Launch
-Run the default mode (`trainer2k`):
+Run the default mode (`ma16`):
 ```powershell
 .\AlphaLanguage.exe
 ```
