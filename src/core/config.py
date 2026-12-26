@@ -372,3 +372,21 @@ class AmbientConfig:
     lr: float = 1e-3
 
     ckpt_path: str = "bin/alpha_ambient.bin"
+
+@dataclass
+class DiscourseConfig:
+    seed: int = 42
+
+    # Multi-sentence DiscourseListener Transformer (S1 + Ellipsis S2/S3 + Pronoun 'ko')
+    train_docs: int = 24000
+    eval_docs: int = 1000
+    ood_docs: int = 500
+    max_seq_len: int = 160
+    d_model: int = 192
+    nhead: int = 6
+    num_layers: int = 4
+    epochs: int = 16
+    batch_size: int = 128
+    lr: float = 1e-3
+
+    ckpt_path: str = "bin/alpha_discourse.bin"
