@@ -447,3 +447,22 @@ class RecursiveSyntaxConfig:
     lr: float = 1e-3
 
     ckpt_path: str = "bin/alpha_recursive.bin"
+
+
+@dataclass
+class CompactConfig:
+    seed: int = 42
+
+    # 4-layer Pre-LN Transformer reading agglutinative zero-marked Compact AlphaLang v2
+    train_docs: int = 18000
+    eval_docs: int = 1000
+    max_seq_len: int = 240
+    d_model: int = 192
+    nhead: int = 6
+    num_layers: int = 4
+    epochs: int = 14
+    batch_size: int = 64
+    lr: float = 1e-3
+
+    ckpt_path: str = "bin/alpha_compact.bin"
+    v1_ckpt_path: str = "bin/alpha_recursive.bin"
