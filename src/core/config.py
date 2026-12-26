@@ -429,3 +429,21 @@ class TacticalConfig:
     ent_coef_end: float = 0.004
 
     ckpt_path: str = "bin/alpha_tactical.bin"
+
+
+@dataclass
+class RecursiveSyntaxConfig:
+    seed: int = 42
+
+    # 4-layer Pre-LN Transformer reading 60-90 word recursive AlphaLang passages at syllable level
+    train_docs: int = 18000
+    eval_docs: int = 1000
+    max_seq_len: int = 320
+    d_model: int = 192
+    nhead: int = 6
+    num_layers: int = 4
+    epochs: int = 14
+    batch_size: int = 64
+    lr: float = 1e-3
+
+    ckpt_path: str = "bin/alpha_recursive.bin"
