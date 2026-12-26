@@ -363,7 +363,7 @@ class AmbientConfig:
     # AmbientListener Transformer training (raw 35-syllable vocabulary)
     train_scenes: int = 40000
     eval_scenes: int = 2000
-    max_seq_len: int = 72
+    max_seq_len: int = 96
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 3
@@ -381,7 +381,7 @@ class DiscourseConfig:
     train_docs: int = 24000
     eval_docs: int = 1000
     ood_docs: int = 500
-    max_seq_len: int = 160
+    max_seq_len: int = 208
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4

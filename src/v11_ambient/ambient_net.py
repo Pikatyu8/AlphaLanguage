@@ -141,7 +141,7 @@ def train_ambient_listener(
         f"(syl_vocab={SYL_VOCAB_SIZE}, heads={len(HEAD_NAMES)})\n"
     )
     print(
-        f"{'Epoch':<7} | {'Exact16':<8} | {'MeanAcc':<7} | {'MinAcc':<7} | "
+        f"{'Epoch':<7} | {'Exact22':<8} | {'MeanAcc':<7} | {'MinAcc':<7} | "
         f"{'MeanF1':<7} | {'MeanMCC':<7} | {'Time'}"
     )
     print("-" * 68)

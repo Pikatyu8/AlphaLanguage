@@ -28,7 +28,7 @@ def _print_eval_table(title: str, res: Dict[str, Dict[str, float]]):
     print("\n" + "=" * 78)
     print(title)
     print("=" * 78)
-    print(f"{'Clause':<10} | {'Exact16':<8} | {'MeanAcc':<7} | {'MinAcc':<7} | {'MeanF1':<7} | {'MeanMCC':<7} | {'N'}")
+    print(f"{'Clause':<10} | {'Exact22':<8} | {'MeanAcc':<7} | {'MinAcc':<7} | {'MeanF1':<7} | {'MeanMCC':<7} | {'N'}")
     print("-" * 78)
     for name in ("S1_Full", "S2_Ellip", "S3_Ellip", "S_Pro_ko"):
         if name not in res:
@@ -75,7 +75,8 @@ def _inspect_random_world(
             pk = int(out[k][0, si].argmax(dim=-1).item())
             if pk != sc[k]:
                 diffs.append(f"{k}({axis_value_label(k, sc[k])}->{axis_value_label(k, pk)})")
-        status = "16/16 OK" if not diffs else "DIFF: " + ", ".join(diffs)
+        total_h = len(HEAD_NAMES)
+        status = f"{total_h}/{total_h} OK" if not diffs else "DIFF: " + ", ".join(diffs)
         print(f"\n  [{tag}] {summary}")
         print(f"    AL: {' '.join(al_w)}")
         print(f"    DiscourseListener: {status}")

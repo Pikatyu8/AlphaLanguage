@@ -27,7 +27,7 @@ from src.v12_ambient_world.world_gen import (
 )
 
 PROGRESS_AMB_FILE = "progress_ambient.json"
-AMB_MARKER_KEYS = TENSE_KEYS + NUMBER_KEYS + ["NEG", "ADJ"]
+AMB_MARKER_KEYS = list(GRAMMAR_MARKERS.keys())
 
 @dataclass
 class AmbientTrainerItem:
@@ -89,7 +89,7 @@ def _print_interlinear(al_words: List[str], en_gloss: List[str], width: int = 8)
 
 def _show_cheatsheet(lex: AmbientLexicon):
     print("\n" + "=" * 78)
-    print("AMBIENT CHEAT SHEET (87 disjoint roots + 14 u-markers)")
+    print("AMBIENT CHEAT SHEET (97 disjoint roots + all 23 u-markers)")
     print("=" * 78)
     print("\n[Grammar u-markers]")
     for k in AMB_MARKER_KEYS:
@@ -352,7 +352,9 @@ def _drill_builder(
             print(f"\nTarget ({len(al_words)} words): {summary}")
             print(
                 f"  Specs: [{NUMBER_KEYS[lm.number_idx]}] size={lm.size_word} "
-                f"color={lm.color_word or '<none>'} {'NOT ' if lm.polarity else ''}verb={lm.verb_word} "
+                f"color={lm.color_word or '<none>'} novelty={lm.novelty_word or '<none>'} "
+                f"arity={lm.arity_idx} voice={'PASS' if lm.voice else 'ACT'} "
+                f"{'NOT ' if lm.polarity else ''}verb={lm.verb_word} "
                 f"pos={pos_w} dist={dist_w} persp={persp_w}"
             )
         else:

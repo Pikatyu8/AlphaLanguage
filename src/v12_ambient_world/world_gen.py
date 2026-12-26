@@ -3,11 +3,13 @@ import random
 from dataclasses import dataclass
 from typing import Dict, List, Tuple
 
-from src.v9_lexicon2k.grammar import GRAMMAR_MARKERS, NUMBER_KEYS, TENSE_KEYS
+from src.v9_lexicon2k.grammar import ARITY_KEYS, GRAMMAR_MARKERS, NUMBER_KEYS, TENSE_KEYS
 from src.v11_ambient.ambient_vocab import (
     AXIS_LOOKUP,
+    MOOD_KEYS,
     AmbientLexicon,
     compose_ambient_sentence,
+    env_prefix_len,
 )
 
 # 0=N (0,-1), 1=E (+1,0), 2=S (0,+1), 3=W (-1,0)
@@ -73,6 +75,9 @@ class LandmarkObj:
     number_idx: int
     size_word: str
     color_word: str
+    novelty_word: str
+    arity_idx: int
+    voice: int        # 0=active, 1=passive
     verb_word: str
     polarity: int     # 0=affirmative, 1=NEG
 
@@ -81,7 +86,10 @@ class WorldState:
     obs_x: int
     obs_y: int
     obs_dir: int
+    mood_idx: int
     tense_idx: int
+    temp_nom: int
+    light_adv: int
     time_word: str
     weather_word: str
     humidity_word: str
@@ -123,6 +131,7 @@ def generate_world(num_landmarks: int = 3) -> WorldState:
         col_w = random.choice(valid_colors) if valid_colors else ""
         if random.random() < 0.15:
             col_w = ""
+        nov_w = "" if random.random() < 0.20 else random.choice(AXIS_LOOKUP["novelty"][0])
         verb_w = random.choice(verbs)
 
         r_min, r_max = bands[i % len(bands)]
@@ -130,15 +139,16 @@ def generate_world(num_landmarks: int = 3) -> WorldState:
         for _ in range(40):
             dist = random.randint(r_min, r_max)
             ang = random.uniform(0.0, 2.0 * math.pi)
-            lx = int(round(dist * math.cos(ang)))
-            ly = int(round(dist * math.sin(ang)))
-            if (lx, ly) not in used_cells:
-                used_cells.add((lx, ly))
+            cx = int(round(dist * math.cos(ang)))
+            cy = int(round(dist * math.sin(ang)))
+            if (cx, cy) not in used_cells:
+                lx, ly = cx, cy
+                used_cells.add((cx, cy))
                 break
 
         # Exclude "NONE" in grounded worlds so every landmark drawn on the map exists
         num_idx = random.choices(range(len(NUMBER_KEYS)), weights=[25, 18, 25, 12, 18, 0], k=1)[0]
-        pol = 1 if (num_idx == 5 or random.random() < 0.15) else 0
+        pol = 1 if random.random() < 0.15 else 0
         landmarks.append(
             LandmarkObj(
                 tag=i + 1,
@@ -151,6 +161,9 @@ def generate_world(num_landmarks: int = 3) -> WorldState:
                 number_idx=num_idx,
                 size_word=size_w,
                 color_word=col_w,
+                novelty_word=nov_w,
+                arity_idx=random.randrange(len(ARITY_KEYS)),
+                voice=random.randrange(2),
                 verb_word=verb_w,
                 polarity=pol,
             )
@@ -160,7 +173,10 @@ def generate_world(num_landmarks: int = 3) -> WorldState:
         obs_x=0,
         obs_y=0,
         obs_dir=random.randrange(4),
+        mood_idx=random.choices(range(len(MOOD_KEYS)), weights=[60, 20, 20], k=1)[0],
         tense_idx=random.choices(range(len(TENSE_KEYS)), weights=[15, 40, 10, 20, 10, 5], k=1)[0],
+        temp_nom=random.randrange(2),
+        light_adv=random.randrange(2),
         time_word=time_w,
         weather_word=weather_w,
         humidity_word=hum_w,
@@ -235,8 +251,13 @@ def compute_landmark_geometry(world: WorldState, lm: LandmarkObj) -> Tuple[str, 
 def build_scene_dict(world: WorldState, lm: LandmarkObj) -> Dict[str, int]:
     pos_w, dist_w, persp_w, _ = compute_landmark_geometry(world, lm)
     return {
+        "mood": world.mood_idx,
         "tense": world.tense_idx,
+        "temp_nom": world.temp_nom,
+        "light_adv": world.light_adv,
         "number": lm.number_idx,
+        "arity": lm.arity_idx,
+        "voice": lm.voice,
         "polarity": lm.polarity,
         "time": _axis_idx("time", world.time_word),
         "weather": _axis_idx("weather", world.weather_word),
@@ -247,26 +268,12 @@ def build_scene_dict(world: WorldState, lm: LandmarkObj) -> Dict[str, int]:
         "landmark": _axis_idx("landmark", lm.kind),
         "size": _axis_idx("size", lm.size_word),
         "color": _axis_idx("color", lm.color_word),
+        "novelty": _axis_idx("novelty", lm.novelty_word),
         "verb": _axis_idx("verb", lm.verb_word),
         "position": _axis_idx("position", pos_w),
         "distance": _axis_idx("distance", dist_w),
         "perspective": _axis_idx("perspective", persp_w),
     }
-
-def _strip_env_prefix(
-    al_words: List[str], en_gloss: List[str], world: WorldState
-) -> Tuple[List[str], List[str]]:
-    # Count exact words belonging to Clause 1 (environment context)
-    n_env = 1 + 1 + 1 + 1 + 1  # tense + time + weather + temp + light
-    if world.weather_word in AXIS_LOOKUP["weather"][2]:
-        n_env += 1
-    if world.humidity_word:
-        n_env += 1
-        if world.humidity_word in AXIS_LOOKUP["humidity"][2]:
-            n_env += 1
-    if world.atmo_word:
-        n_env += 1
-    return al_words[n_env:], en_gloss[n_env:]
 
 def narrate_world(
     lex: AmbientLexicon, world: WorldState
@@ -284,9 +291,9 @@ def narrate_world(
         if i == 0:
             out.append(("Full (S1)", al_w, en_g, summary, sc))
         else:
-            el_al, el_en = _strip_env_prefix(al_w, en_g, world)
+            n_env = env_prefix_len(sc)
             tail = summary.split(" | ", 1)[1] if " | " in summary else summary
-            out.append((f"Ellipsis (S{i + 1})", el_al, el_en, f"[same env] {tail}", sc))
+            out.append((f"Ellipsis (S{i + 1})", al_w[n_env:], en_g[n_env:], f"[same env] {tail}", sc))
 
     # Add explicit pronoun 'ko' ("it") follow-up referencing the last described landmark
     ref = ordered[-1]
