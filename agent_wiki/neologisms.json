@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "count": 4,
+  "count": 7,
   "rule": "Phonosemantic prefix class; never contains 'u' or 3+ vowels; collision-free against lexicon_2k.json.",
   "entries": [
     {
@@ -65,6 +65,53 @@
       "notes": "",
       "tags": [],
       "sem_class": "noun_system"
+    },
+    {
+      "word": "nio",
+      "syls": [
+        "ni",
+        "o"
+      ],
+      "gloss": "Artificial Intelligence",
+      "definition_v2": "nio leso keane",
+      "definition_v1": "nio o leso keane",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "agent_ai"
+    },
+    {
+      "word": "keasa",
+      "syls": [
+        "ke",
+        "a",
+        "sa"
+      ],
+      "gloss": "civilization",
+      "definition_v2": "keasa li ke",
+      "definition_v1": "keasa o li ke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "noun_system"
+    },
+    {
+      "word": "rikoki",
+      "syls": [
+        "ri",
+        "ko",
+        "ki"
+      ],
+      "gloss": "align",
+      "definition_v2": "rikoki rikoke",
+      "definition_v1": "rikoki o rikoke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "verb_action"
     }
   ]
 }
