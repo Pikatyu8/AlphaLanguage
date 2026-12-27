@@ -50,6 +50,17 @@ python main.py --mode unified-trainer
   - **`Simple-R` (`--mode radio`):** Noise-robust radio dialect built directly on analytic `Simple v1` with the same role tags, class concord, orthogonal polarity/voice tokens, and `sauti` readback. `123.0w` (`1.61x` vs `v1`, `0` words with 3+ vowels).
   - **English / Syntax Tree (AST):** Full bi-directional tooling in `--mode unified-trainer`.
 
+## Why AlphaLanguage Is Not Just an English Wrapper
+
+AlphaLanguage honestly borrows its **base 2,214-lemma concept list** (`agent_wiki/lexicon_2k.json`) from CEFR A1–B1 and Google Books frequencies (with English glosses provided for human inspection and training). However, the language itself is structurally distinct from English — not a word-for-word cipher or relexification:
+
+- **Self-segmenting phonology:** Content roots use 32 syllables with zero `u` and zero 3+ vowel clusters, while `u` is reserved exclusively for grammar and radio control. Root vs. affix boundaries are unambiguous without spaces or a dictionary.
+- **Built-in phonosemantic ontology:** Every root's leading syllable encodes its POS and semantic class (`ni-` AI/agent, `te-` tech/device, `ri-` action verb, `si-` physical state, `sa-` color/signal, etc.).
+- **Native categories absent from English morphology:** First-class relation arity (`uta=1:1`, `ute=1:N`, `uti=N:1`, `uto=N:M`), dual and quantifier numbers (`ule=DU`, `umi=SOME`, `umo=NONE`, `ulo=ALL`) inside one paradigm, prefix case roles (`una/une/uni/uno/ue`), zero-exception POS derivation (`ura/ure/uri/uro`), and Bantu-style noun-class concord (`ui<cls>`) in radio dialects.
+- **Non-English typology & true compression:** `Compact v2` uses SOV head-final word order, agglutinative prefix+suffix morphology with a prefix-free bijection (`NEG='u'` always last), and zero-marked defaults (`DECL/PRES/SG/REL_1_1/ACT/AFF`). At `44.9w`, it is **`-34.4%` shorter in words than stripped English content words** while remaining `100.00%` losslessly reversible.
+- **Channel-engineered error resilience:** Against an *identically noise-trained* `Noisy v2` baseline, `Compact-R`'s redundancy alone adds **`+39.6%` on `S3_Action @50%` i.i.d. syllable deletion** (`77.8%` vs. `38.2%`), **`+27.4%` on unleaked negation** (`94.3%` vs. `66.9%`), and **`14/14 = 100.0%`** leave-one-part-out recovery (`s3_all=5.8%`, random chance `6.25%`).
+- **Raw-syllable neural grounding & emergent protocols:** None of the neural listeners ever receive English tokens — they parse a 35–36 token syllable stream directly, verified via `CausalSwap`/`NodeSwap` (`100.0%`), physics-broken OOD worlds (`S1=99.8%`, `S2=100.0%`, `S3=98.4%`, `S_Pro_ko=99.2%`), and `5,462` unseen minimal-pair neologisms (`100.0%`). Earlier milestones (`v1–v5`, `ma16` Slot 2) also evolve discrete protocols directly through grounded RL without English supervision.
+
 ## Latest Verified Benchmarks (7-Consonant Grammar Matrix, RTX 4060)
 
 | Mode | Result |
