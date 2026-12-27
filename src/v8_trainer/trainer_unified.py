@@ -568,35 +568,76 @@ def _resolve_tag_key(raw: str, force_tag: bool = False) -> str | None:
     return None
 
 
+def _build_neo_gloss_map(neos: List[NeologismEntry]) -> Dict[str, List[NeologismEntry]]:
+    out: Dict[str, List[NeologismEntry]] = {}
+    for ne in neos:
+        out.setdefault(ne.gloss.lower(), []).append(ne)
+    return out
+
+def _prompt_disambiguation(
+    tok: str,
+    candidates: List[Tuple[str, str, str]],
+) -> Tuple[str, str]:
+    print(f"\n  Multiple meanings found for '{tok}':")
+    for i, (al_w, gl, detail) in enumerate(candidates, 1):
+        print(f"    [{i}] {al_w:<10s} ({detail}) -> '{gl}'")
+    while True:
+        raw = input(f"  Choose meaning [1-{len(candidates)}, Enter=1]: ").strip()
+        if raw == "":
+            return candidates[0][0], candidates[0][1]
+        if raw.isdigit() and 1 <= int(raw) <= len(candidates):
+            picked = candidates[int(raw) - 1]
+            return picked[0], picked[1]
+        print(f"    Enter a number from 1 to {len(candidates)} (or press Enter for 1).")
+
 def _resolve_root(
     tok: str,
     eng_to_entry: Dict[str, Lex2KEntry],
     al_to_entry: Dict[str, Lex2KEntry],
     neo_by_word: Dict[str, NeologismEntry],
-    neo_by_gloss: Dict[str, NeologismEntry],
+    neo_by_gloss: Dict[str, List[NeologismEntry]],
+    interactive: bool = True,
+    notes: List[str] | None = None,
 ) -> Tuple[str, str, bool]:
     low = tok.lower()
+    candidates: List[Tuple[str, str, str]] = []
+
     if low in eng_to_entry:
         e = eng_to_entry[low]
-        return e.word, e.english, True
+        extra_pos = f", also: {e.other_pos}" if e.other_pos else ""
+        candidates.append((e.word, e.english, f"lexicon_2k | {e.pos}, #{e.rank}{extra_pos}"))
+    if low in neo_by_gloss:
+        for ne in neo_by_gloss[low]:
+            cls_tag = ne.sem_class or "unclassified"
+            detail = f"neologism | {cls_tag}, {ne.status}, {ne.source}, def: {ne.definition_v2}"
+            candidates.append((ne.word, ne.gloss, detail))
+
+    if candidates:
+        if len(candidates) == 1:
+            return candidates[0][0], candidates[0][1], True
+        if interactive:
+            al_w, gl = _prompt_disambiguation(tok, candidates)
+            return al_w, gl, True
+        if notes is not None:
+            opts = " / ".join(c[0] for c in candidates)
+            notes.append(f"multiple meanings for '{tok}' ({opts}) -> using '{candidates[0][0]}'")
+        return candidates[0][0], candidates[0][1], True
+
     if low in al_to_entry:
         e = al_to_entry[low]
         return e.word, e.english, True
     if low in neo_by_word:
         ne = neo_by_word[low]
         return ne.word, ne.gloss, True
-    if low in neo_by_gloss:
-        ne = neo_by_gloss[low]
-        return ne.word, ne.gloss, True
     return f"?({tok})", f"?({tok})", False
-
 
 def _translate_en_clause(
     clause_text: str,
     eng_to_entry: Dict[str, Lex2KEntry],
     al_to_entry: Dict[str, Lex2KEntry],
     neo_by_word: Dict[str, NeologismEntry],
-    neo_by_gloss: Dict[str, NeologismEntry],
+    neo_by_gloss: Dict[str, List[NeologismEntry]],
+    interactive: bool = True,
 ) -> Tuple[List[str], List[str], List[str], List[str], List[str], List[str]]:
     # Returns (v1_words, v2_words, r_words, gloss_parts, omitted_defaults, notes)
     # Each slot: (al_root, marker_keys, gloss, is_known)
@@ -638,7 +679,15 @@ def _translate_en_clause(
                     notes.append(f"unknown tag '+{p}'")
             attached.extend(end_moods)
             clause_moods.extend(end_moods)
-            al_w, gl, ok = _resolve_root(head, eng_to_entry, al_to_entry, neo_by_word, neo_by_gloss)
+            al_w, gl, ok = _resolve_root(
+                head,
+                eng_to_entry,
+                al_to_entry,
+                neo_by_word,
+                neo_by_gloss,
+                interactive=interactive,
+                notes=notes,
+            )
             slots.append((al_w, attached, gl, ok))
             continue
 
@@ -662,7 +711,15 @@ def _translate_en_clause(
             continue
 
         # Fallback: word absent from lexicon_2k might be an ambiguous lowercase marker (e.g. 'pass')
-        al_w, gl, ok = _resolve_root(tok, eng_to_entry, al_to_entry, neo_by_word, neo_by_gloss)
+        al_w, gl, ok = _resolve_root(
+            tok,
+            eng_to_entry,
+            al_to_entry,
+            neo_by_word,
+            neo_by_gloss,
+            interactive=interactive,
+            notes=notes,
+        )
         if not ok:
             mk_fb = _resolve_tag_key(tok, force_tag=True)
             if mk_fb is not None:
@@ -850,8 +907,9 @@ def _render_en_translation(
     eng_to_entry: Dict[str, Lex2KEntry],
     al_to_entry: Dict[str, Lex2KEntry],
     neo_by_word: Dict[str, NeologismEntry],
-    neo_by_gloss: Dict[str, NeologismEntry],
+    neo_by_gloss: Dict[str, List[NeologismEntry]],
     show_full_join: bool = True,
+    interactive: bool = True,
 ):
     clauses = [c.strip() for c in raw.split("|") if c.strip()]
     v1_all: List[str] = []
@@ -859,7 +917,12 @@ def _render_en_translation(
     r_all: List[str] = []
     for idx, cl in enumerate(clauses, 1):
         v1_w, v2_w, r_w, gl, om, notes = _translate_en_clause(
-            cl, eng_to_entry, al_to_entry, neo_by_word, neo_by_gloss
+            cl,
+            eng_to_entry,
+            al_to_entry,
+            neo_by_word,
+            neo_by_gloss,
+            interactive=interactive,
         )
         tag = f" [Clause {idx}]" if len(clauses) > 1 else ""
         print(f"{tag} Parsed: {' '.join(gl)}")
@@ -878,12 +941,11 @@ def _render_en_translation(
         print("  Full Compact v2: " + " | ".join(v2_all))
         print("  Full Compact-R:  " + " | ".join(r_all))
 
-
 def _print_en_examples(
     eng_to_entry: Dict[str, Lex2KEntry],
     al_to_entry: Dict[str, Lex2KEntry],
     neo_by_word: Dict[str, NeologismEntry],
-    neo_by_gloss: Dict[str, NeologismEntry],
+    neo_by_gloss: Dict[str, List[NeologismEntry]],
 ):
     fb_notes: List[str] = []
 
@@ -943,6 +1005,7 @@ def _print_en_examples(
             neo_by_word,
             neo_by_gloss,
             show_full_join=False,
+            interactive=False,
         )
     if fb_notes:
         print("\n  Fallback note(s) for Example 10 (coin missing words in [7]):")
@@ -950,7 +1013,6 @@ def _print_en_examples(
             print(f"    - {note}")
     print("\n  Compositional tip: 'four-legged' = 'four leg+ADJ' (uri);")
     print("  'stops being X' = 'stop be X' or 'change NEG be X'.")
-
 
 def _english_to_all_translator(
     entries: List[Lex2KEntry],
@@ -960,7 +1022,7 @@ def _english_to_all_translator(
     eng_to_entry = {e.english: e for e in entries}
     neos = load_neologisms(coin_cfg.neo_json)
     neo_by_word = {ne.word.lower(): ne for ne in neos}
-    neo_by_gloss = {ne.gloss.lower(): ne for ne in neos}
+    neo_by_gloss = _build_neo_gloss_map(neos)
 
     _print_en_translator_guide()
     while True:
@@ -990,6 +1052,7 @@ def _english_to_all_translator(
             neo_by_word,
             neo_by_gloss,
             show_full_join=True,
+            interactive=True,
         )
 
 
