@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "count": 1,
+  "rule": "Content neologisms never contain 'u'; verified collision-free against lexicon_2k.json.",
+  "entries": [
+    {
+      "word": "sorelo",
+      "syls": [
+        "so",
+        "re",
+        "lo"
+      ],
+      "gloss": "custom object",
+      "definition_v2": "sorelo rota rato rore arali aleta",
+      "definition_v1": "sorelo mi ami rota rato ri rore arali aleta",
+      "source": "human",
+      "status": "locked",
+      "notes": "",
+      "tags": []
+    }
+  ]
+}

@@ -502,3 +502,23 @@ class AlleyPPOConfig:
 
     listener_ckpt_path: str = "bin/alpha_alley_listener.bin"
     ckpt_path: str = "bin/alpha_alley_ppo.bin"
+
+
+@dataclass
+class CoinageConfig:
+    seed: int = 42
+
+    # Fast-Mapping Transformer over ostensive definitions + 3 brand-new coined words
+    train_docs: int = 24000
+    eval_docs: int = 1000
+    train_pool_size: int = 22000
+    max_seq_len: int = 112
+    d_model: int = 192
+    nhead: int = 6
+    num_layers: int = 4
+    epochs: int = 16
+    batch_size: int = 128
+    lr: float = 1e-3
+
+    neo_json: str = "agent_wiki/neologisms.json"
+    ckpt_path: str = "bin/alpha_coinage.bin"
