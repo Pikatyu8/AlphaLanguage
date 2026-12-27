@@ -206,6 +206,20 @@ def generate_coinage_dataset(
     return pack_coinage_docs(sv, docs, max_seq_len)
 
 
+def extract_first_root_spans(
+    tok_ids: torch.Tensor, sep_pos: torch.Tensor, max_root: int = 4
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Extract first root word syllables from raw token IDs (stops at SPACE, PAD, or grammar 'u')."""
+    B, L = tok_ids.shape
+    offs = torch.arange(1, max_root + 1, device=tok_ids.device).view(1, 1, max_root)
+    pos = (sep_pos.unsqueeze(-1) + offs).clamp(max=L - 1)
+    toks = tok_ids.gather(1, pos.view(B, -1)).view(B, NUM_DEFS + 1, max_root)
+    u_id = SYL_TO_ID["u"]
+    is_stop = (toks == PAD_TOK) | (toks == SPACE_TOK) | (toks == u_id)
+    valid = is_stop.long().cumsum(dim=-1) == 0
+    return torch.where(valid, toks, torch.zeros_like(toks)), valid
+
+
 class FastMapListener(nn.Module):
     pos_ids: torch.Tensor
 
@@ -229,7 +243,10 @@ class FastMapListener(nn.Module):
         )
         self.norm = nn.LayerNorm(cfg.d_model)
 
-        # Reuse PointerHead from v15 to match unseen coined syllables in S4 against S1-S3 definitions
+        # Differentiable syllable-level induction head + PointerHead refinement for unseen neologisms
+        self.syl_match_emb = nn.Embedding(REC_VOCAB_SIZE, 64, padding_idx=PAD_TOK)
+        self.match_temp = nn.Parameter(torch.tensor(8.0))
+        self.len_pen = nn.Parameter(torch.tensor(2.0))
         self.ptr_head = PointerHead(cfg.d_model)
         self.obj_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in OBJ_HEAD_SPECS})
         self.cmd_heads = nn.ModuleDict({k: nn.Linear(cfg.d_model, d) for k, d in CMD_HEAD_SPECS})
@@ -246,7 +263,18 @@ class FastMapListener(nn.Module):
         h_defs = h_anc[:, :NUM_DEFS, :]
         h_ref = h_anc[:, NUM_DEFS, :]
 
-        ptr_lg = self.ptr_head(h_ref, h_defs, node_mask=None)
+        root_toks, root_mask = extract_first_root_spans(tok_ids, sep_pos, max_root=4)
+        e_defs = F.normalize(self.syl_match_emb(root_toks[:, :NUM_DEFS]).float(), dim=-1, eps=1e-6)
+        e_ref = F.normalize(self.syl_match_emb(root_toks[:, NUM_DEFS]).float(), dim=-1, eps=1e-6)
+        m_defs = root_mask[:, :NUM_DEFS]
+        m_ref = root_mask[:, NUM_DEFS : NUM_DEFS + 1]
+        both_v = (m_defs & m_ref).float()
+        diff_len = (m_defs ^ m_ref).float().sum(dim=-1)
+        sim = ((e_defs * e_ref.unsqueeze(1)).sum(dim=-1) * both_v).sum(dim=-1)
+        ptr_match_lg = self.match_temp.float().clamp(1.0, 25.0) * (
+            sim - self.len_pen.float().clamp(0.5, 5.0) * diff_len
+        )
+        ptr_lg = ptr_match_lg + 0.25 * self.ptr_head(h_ref, h_defs, node_mask=None)
         ptr_w = F.softmax(ptr_lg, dim=-1).to(h_defs.dtype)
         h_att = torch.bmm(ptr_w.unsqueeze(1), h_defs).squeeze(1)
 
