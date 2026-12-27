@@ -55,6 +55,7 @@ from src.v16_compact_lang.cli_compact import run_compact_mode
 from src.v17_alley_ppo.ppo_alley import run_alley_ppo_mode
 from src.v18_word_coinage.cli_coinage import run_coinage_mode
 from src.v19_radio_dialect.cli_radio import run_radio_mode
+from src.v8_trainer.trainer_unified import run_unified_trainer_mode
 
 
 def set_seed(seed: int):
@@ -225,7 +226,7 @@ def main():
     parser = argparse.ArgumentParser(description="AlphaLanguage experiments")
     parser.add_argument(
         "--mode",
-        choices=["radio", "coinage", "alley-ppo", "compact", "recursive", "ambient-trainer", "tactical", "discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
+        choices=["unified-trainer", "radio", "coinage", "alley-ppo", "compact", "recursive", "ambient-trainer", "tactical", "discourse", "world", "ambient", "ma16", "trainer2k", "lex2k", "trainer", "episodic", "wiki", "readable", "morph", "traffic", "2d", "v1"],
         default="ambient",
         help="Experiment mode",
     )
@@ -254,7 +255,9 @@ def main():
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if args.mode == "ambient-trainer":
+    if args.mode == "unified-trainer":
+        run_unified_trainer_mode()
+    elif args.mode == "ambient-trainer":
         run_trainer_ambient_mode()
     elif args.mode == "discourse":
         run_discourse_mode(device, args.eval_only, args.ckpt)
