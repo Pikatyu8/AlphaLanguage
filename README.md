@@ -54,7 +54,9 @@ python main.py --mode unified-trainer
 
 ## Running Standalone Executable (Windows)
 
-If you are using the pre-built release (`AlphaLanguage-win64.zip`), extract the archive and run `AlphaLanguage.exe` from the terminal (PowerShell or CMD). Keep `agent_wiki` and `bin` beside `AlphaLanguage.exe`. The executable resolves `agent_wiki/` and `bin/` relative to its own folder even when launched from another working directory.
+If you are using the pre-built release (`AlphaLanguage-win64.zip`), extract the archive and **double-click `launch.bat`** for an interactive menu (no terminal required) — it launches the Unified Grand Trainer, `--eval-only` inspectors, or custom flags, and also works when running from source.
+
+You can also run `AlphaLanguage.exe` directly from PowerShell or CMD. Keep `launch.bat`, `agent_wiki`, and `bin` beside `AlphaLanguage.exe`. The executable resolves `agent_wiki/` and `bin/` relative to its own folder even when launched from another working directory.
 
 > Note: Training `--mode lex2k` without `--eval-only` requires the local `data/words_cefr/` dataset (not bundled in release archives).
 
