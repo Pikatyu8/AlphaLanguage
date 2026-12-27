@@ -522,3 +522,22 @@ class CoinageConfig:
 
     neo_json: str = "agent_wiki/neologisms.json"
     ckpt_path: str = "bin/alpha_coinage.bin"
+
+
+@dataclass
+class RadioConfig:
+    seed: int = 42
+
+    # 4-layer Pre-LN Transformer trained on noise-robust Radio vR with random syllable dropouts
+    train_docs: int = 18000
+    eval_docs: int = 1000
+    max_seq_len: int = 416
+    d_model: int = 192
+    nhead: int = 6
+    num_layers: int = 4
+    epochs: int = 14
+    batch_size: int = 64
+    lr: float = 1e-3
+    train_drop_max: float = 0.18
+
+    ckpt_path: str = "bin/alpha_radio.bin"
