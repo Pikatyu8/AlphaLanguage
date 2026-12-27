@@ -37,17 +37,64 @@ _SENTINELS: Set[str] = {
     GRAMMAR_MARKERS["Q"][0],     # "une"
     GRAMMAR_MARKERS["IMP"][0],   # "uni"
 }
+_VOWELS: Set[str] = {"a", "e", "i", "o", "u"}
 
 
-def _frame_neg_words(words: List[str]) -> List[str]:
-    # Pre-pose standalone 'u' before any agglutinated Compact v2 word carrying a NEG suffix
+def _ends_vv(word: str) -> bool:
+    return len(word) >= 2 and word[-1] in _VOWELS and word[-2] in _VOWELS
+
+
+def _has_3vowels(word: str) -> bool:
+    run = 0
+    for ch in word:
+        if ch in _VOWELS:
+            run += 1
+            if run >= 3:
+                return True
+        else:
+            run = 0
+    return False
+
+
+def _frame_and_split_words(words: List[str]) -> List[str]:
+    # 1. Pre-pose standalone 'u' before any negated Compact v2 word.
+    # 2. Break >=3-vowel agglutination seams: split root + u-affixes when root ends in >=2 vowels.
     neg_m = GRAMMAR_MARKERS["NEG"][0]
     out: List[str] = []
     for w in words:
-        _, affs = split_root_affixes(w)
+        root, affs = split_root_affixes(w)
         if neg_m in affs:
             out.append(neg_m)
-        out.append(w)
+        if affs and _ends_vv(root):
+            out.append(root)
+            out.append("".join(affs))
+        else:
+            out.append(w)
+    return out
+
+
+def _unframe_and_reglue(words: List[str]) -> List[str]:
+    # Exact lossless inverse of _frame_and_split_words
+    neg_m = GRAMMAR_MARKERS["NEG"][0]
+    out: List[str] = []
+    framed = False
+    await_neg_suffix = False
+    for w in words:
+        if w == neg_m:
+            if await_neg_suffix:
+                out[-1] = out[-1] + neg_m
+                await_neg_suffix = False
+            else:
+                framed = True
+        elif w.startswith(neg_m):
+            # Split multi-char u-affix blob (e.g. 'uni', 'uniu', 'ukiune') glues back onto VV-root
+            out[-1] = out[-1] + w
+            framed = False
+            await_neg_suffix = False
+        else:
+            out.append(w)
+            await_neg_suffix = framed and _ends_vv(w)
+            framed = False
     return out
 
 
@@ -64,41 +111,38 @@ def render_radio_doc(sv: SyntaxVocab, doc: RecDoc) -> List[List[str]]:
     neg_m = GRAMMAR_MARKERS["NEG"][0]
     q_m = GRAMMAR_MARKERS["Q"][0]
 
-    # S1: frame negated verbs + echo non-DECL mood at clause end
-    s1_r = _frame_neg_words(s1_v2)
+    # S1: frame negated verbs + split VV+u seams + echo non-DECL mood at clause end
+    s1_r = _frame_and_split_words(s1_v2)
     if doc.mood != 0:
         s1_r.append(GRAMMAR_MARKERS[MOOD_KEYS[doc.mood]][0])
 
-    # S2: frame negated cause verb / 'change'
-    s2_r = _frame_neg_words(s2_v2)
+    # S2: frame negated cause verb / 'change' + split VV+u seams
+    s2_r = _frame_and_split_words(s2_v2)
 
-    # S3: frame negated cond_adj / 'go' + compact action readback
-    s3_r = _frame_neg_words(s3_v2)
-    tgt_tok = s3_v2[3]
-    go_tok = s3_v2[4]
-    if neg_m in split_root_affixes(go_tok)[1]:
-        s3_r.extend([tgt_tok, neg_m, go_tok])
-    else:
-        s3_r.extend([tgt_tok, go_tok])
+    # S3: frame negated cond_adj / 'go' + split VV+u seams + compact action readback
+    s3_r = _frame_and_split_words(s3_v2)
+    s3_r.extend(_frame_and_split_words([s3_v2[3], s3_v2[4]]))
 
-    # S4 Q: echo 'une' at end; S4 A: frame negated verb
-    q_r = list(q_v2) + [q_m]
-    a_r = _frame_neg_words(a_v2)
+    # S4 Q: split VV+u seams + echo 'une' at end; S4 A: frame negated verb + split VV+u seams
+    q_r = _frame_and_split_words(q_v2) + [q_m]
+    a_r = _frame_and_split_words(a_v2)
     return [s1_r, s2_r, s3_r, q_r, a_r]
 
 
 def strip_radio_to_compact(radio_clauses: List[List[str]]) -> List[List[str]]:
     """Losslessly convert Compact-R back into exact Compact AlphaLang v2."""
-    neg_m = GRAMMAR_MARKERS["NEG"][0]
     q_m = GRAMMAR_MARKERS["Q"][0]
+    imp_m = GRAMMAR_MARKERS["IMP"][0]
     r1, r2, r3, rq, ra = radio_clauses
 
-    # Standalone 'u'/'une'/'uni' never occur in raw Compact v2 (always agglutinated)
-    s1_out = [w for w in r1 if w not in _SENTINELS]
-    s2_out = [w for w in r2 if w != neg_m]
-    s3_out = [w for w in r3 if w != neg_m][:7]
-    q_out = [w for w in rq if w != q_m]
-    a_out = [w for w in ra if w != neg_m]
+    r1_core = r1[:-1] if r1 and r1[-1] in (q_m, imp_m) else r1
+    rq_core = rq[:-1] if rq and rq[-1] == q_m else rq
+
+    s1_out = _unframe_and_reglue(r1_core)
+    s2_out = _unframe_and_reglue(r2)
+    s3_out = _unframe_and_reglue(r3)[:7]
+    q_out = _unframe_and_reglue(rq_core)
+    a_out = _unframe_and_reglue(ra)
     return [s1_out, s2_out, s3_out, q_out, a_out]
 
 
@@ -266,6 +310,7 @@ def apply_real_deletion(
 def measure_radio_stats(sv: SyntaxVocab, docs: List[RecDoc]) -> Dict[str, float]:
     v2_w = v1_w = vr_w = 0
     v2_s = v1_s = vr_s = 0
+    v2_3v = vr_3v = seam_3v = 0
     rt_v2 = rt_v1 = 0
     for doc in docs:
         v1_al, _ = render_rec_doc(sv, doc)
@@ -284,6 +329,12 @@ def measure_radio_stats(sv: SyntaxVocab, docs: List[RecDoc]) -> Dict[str, float]
         v1_s += sum(len(parse_syllables(w)) for w in fv1)
         v2_s += sum(len(parse_syllables(w)) for w in fv2)
         vr_s += sum(len(parse_syllables(w)) for w in fvr)
+        v2_3v += sum(1 for w in fv2 if _has_3vowels(w))
+        for w in fvr:
+            if _has_3vowels(w):
+                vr_3v += 1
+                if split_root_affixes(w)[1]:
+                    seam_3v += 1
 
     n = max(1, len(docs))
     return {
@@ -297,4 +348,7 @@ def measure_radio_stats(sv: SyntaxVocab, docs: List[RecDoc]) -> Dict[str, float]
         "overhead_vs_v1": 100.0 * (vr_w / max(1, v1_w) - 1.0),
         "rt_v2": rt_v2 / n,
         "rt_v1": rt_v1 / n,
+        "v2_3v": float(v2_3v),
+        "vr_3v": float(vr_3v),
+        "seam_3v": float(seam_3v),
     }

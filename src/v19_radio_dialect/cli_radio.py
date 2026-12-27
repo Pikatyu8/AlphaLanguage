@@ -164,6 +164,10 @@ def train_radio_listener(
         f"Compact-R={st_r['vr_w']:.1f}w ({st_r['vr_s']:.1f} syl, {st_r['overhead_vs_v2']:+.1f}% vs v2, "
         f"{st_r['overhead_vs_v1']:+.1f}% vs v1) | Simple v1={st_r['v1_w']:.1f}w ({st_r['v1_s']:.1f} syl)"
     )
+    print(
+        f"3+ vowel words ({len(ev_docs)} docs): Compact v2={int(st_r['v2_3v'])} | "
+        f"Compact-R={int(st_r['vr_3v'])} (affix-seam violations: {int(st_r['seam_3v'])})"
+    )
 
     return _train_noise_hardened_listener(
         label="CompactRadioListener (Compact-R)",
