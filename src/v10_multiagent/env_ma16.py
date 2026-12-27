@@ -22,10 +22,10 @@ def build_ma16_vocab() -> Tuple[List[str], List[str]]:
 
     scout_vocab = [
         ".",                             # 0: silent
-        GRAMMAR_MARKERS["REL_1_1"][0],   # 1: una (1:1)
-        GRAMMAR_MARKERS["REL_1_N"][0],   # 2: ura (1:N)
-        GRAMMAR_MARKERS["REL_N_1"][0],   # 3: usa (N:1)
-        GRAMMAR_MARKERS["REL_N_M"][0],   # 4: uta (N:M)
+        GRAMMAR_MARKERS["REL_1_1"][0],   # 1: uta (1:1)
+        GRAMMAR_MARKERS["REL_1_N"][0],   # 2: ute (1:N)
+        GRAMMAR_MARKERS["REL_N_1"][0],   # 3: uti (N:1)
+        GRAMMAR_MARKERS["REL_N_M"][0],   # 4: uto (N:M)
         GRAMMAR_MARKERS["SG"][0],        # 5: ula (1 / first)
         GRAMMAR_MARKERS["PL"][0],        # 6: uli (2 / second)
         GRAMMAR_MARKERS["ALL"][0],       # 7: ulo (both / all)
@@ -39,7 +39,7 @@ def build_ma16_vocab() -> Tuple[List[str], List[str]]:
         GRAMMAR_MARKERS["NEG"][0],       # 1: u   (low energy / alert)
         GRAMMAR_MARKERS["PERF"][0],      # 2: uma (done)
         GRAMMAR_MARKERS["FUT"][0],       # 3: uki (heading to target)
-        GRAMMAR_MARKERS["IMP"][0],       # 4: uni (need help)
+        GRAMMAR_MARKERS["IMP"][0],       # 4: usi (need help)
     ]
     return scout_vocab, eng_vocab
 

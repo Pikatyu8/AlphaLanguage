@@ -174,7 +174,7 @@ class ScoutReportTables:
             ],
             dim=-1,
         )
-        # Branch 2: Empty alley report ('eau keoukiune <pos> <dst>')
+        # Branch 2: Empty alley report ('reu raukiuse <pos> <dst>')
         raw_empty = torch.cat(
             [
                 self.see_neg_tok.unsqueeze(0).expand(B, -1),

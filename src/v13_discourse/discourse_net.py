@@ -178,6 +178,7 @@ def generate_discourse_dataset(
     n: int,
     cfg: DiscourseConfig,
     ood: bool = False,
+    ood_prob: float = 0.0,
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor, Dict[str, torch.Tensor]]:
     # Slot layout: 0=S1(Full), 1=S2(Ellipsis), 2=S3(Ellipsis, optional), 3=Pronoun('ko')
     seqs: List[List[int]] = []
@@ -187,7 +188,8 @@ def generate_discourse_dataset(
 
     for _ in range(n):
         n_lm = random.choice([2, 3])
-        w = generate_ood_world(n_lm) if ood else generate_world(n_lm)
+        use_ood = ood or (ood_prob > 0.0 and random.random() < ood_prob)
+        w = generate_ood_world(n_lm) if use_ood else generate_world(n_lm)
         clauses = narrate_world(lex, w)
         al_list = [c[1] for c in clauses]
         ids, sp = encode_discourse(al_list, cfg.max_seq_len)
@@ -335,10 +337,13 @@ def train_discourse_listener(
     lex: AmbientLexicon, cfg: DiscourseConfig, device: torch.device
 ) -> DiscourseListener:
     print(
-        f"\nBuilding {cfg.train_docs:,} train / {cfg.eval_docs:,} eval grounded multi-sentence "
+        f"\nBuilding {cfg.train_docs:,} train (ood_mix={cfg.ood_train_prob*100:.0f}%) / "
+        f"{cfg.eval_docs:,} eval grounded multi-sentence "
         f"chronicles (2-3 landmarks + ko coreference, max_len={cfg.max_seq_len})..."
     )
-    x_tr, sep_tr, s3_tr, y_tr = generate_discourse_dataset(lex, cfg.train_docs, cfg, ood=False)
+    x_tr, sep_tr, s3_tr, y_tr = generate_discourse_dataset(
+        lex, cfg.train_docs, cfg, ood=False, ood_prob=cfg.ood_train_prob
+    )
     x_ev, sep_ev, s3_ev, y_ev = generate_discourse_dataset(lex, cfg.eval_docs, cfg, ood=False)
 
     max_obs = int((x_tr != PAD_TOK).sum(dim=1).max().item())

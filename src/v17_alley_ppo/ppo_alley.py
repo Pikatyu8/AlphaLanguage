@@ -65,7 +65,7 @@ class SpecialistActor(nn.Module):
             # Start cautious (P(WAIT) ~ 99%) so Scout can actually reach dark nooks on update 1
             self.act_head.bias[0] = 2.5
             self.act_head.bias[1] = -2.5
-        self.reply_head = nn.Linear(hidden_dim, 4)  # 0='.', 1='keouki', 2='u', 3='oke'
+        self.reply_head = nn.Linear(hidden_dim, 4)  # 0='.', 1='rauki', 2='u', 3='ua'
 
     def forward(
         self,
@@ -226,13 +226,13 @@ def train_alley_ppo(
         m_all_f = flat_po[:, -1] > 0.5
         reply_tgt = torch.where(
             (flat_pa == 1) & m_all_f,
-            torch.full_like(flat_rp, 3),            # 'oke' (confirmed!)
+            torch.full_like(flat_rp, 3),            # 'ua' (confirmed!)
             torch.where(
                 m_has_f & (~m_all_f),
                 torch.full_like(flat_rp, 2),        # 'u' (mismatch — move on!)
                 torch.where(
                     ~m_has_f,
-                    torch.full_like(flat_rp, 1),    # 'keouki' (keep searching!)
+                    torch.full_like(flat_rp, 1),    # 'rauki' (keep searching!)
                     torch.zeros_like(flat_rp),      # '.' (silent)
                 ),
             ),

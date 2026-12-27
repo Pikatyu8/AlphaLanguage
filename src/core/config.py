@@ -346,7 +346,7 @@ class MultiAgent16Config:
     ent_coef_start: float = 0.030
     ent_coef_end: float = 0.005
 
-    # Anchor Scout slot 0 to lexicon_2k arity markers (una/ura/usa/uta)
+    # Anchor Scout slot 0 to lexicon_2k arity markers (uta/ute/uti/uto)
     # Set False to test 100% unanchored emergent discovery
     anchor_wiki_arity: bool = True
     anchor_coef: float = 0.30
@@ -383,6 +383,7 @@ class DiscourseConfig:
     train_docs: int = 24000
     eval_docs: int = 1000
     ood_docs: int = 500
+    ood_train_prob: float = 0.25
     max_seq_len: int = 240
     d_model: int = 192
     nhead: int = 6
@@ -543,10 +544,11 @@ class RadioConfig:
     batch_size: int = 48
     simple_batch_size: int = 32
     lr: float = 1e-3
-    train_drop_max: float = 0.45
+    train_drop_max: float = 0.50
     clean_batch_prob: float = 0.20
-    burst_batch_prob: float = 0.20
+    burst_batch_prob: float = 0.15
     part_drop_prob: float = 0.15
+    word_drop_prob: float = 0.15
 
     ckpt_path: str = "bin/alpha_radio.bin"
     simple_ckpt_path: str = "bin/alpha_radio_v1.bin"
