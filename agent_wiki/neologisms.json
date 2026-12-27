@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "count": 7,
+  "count": 8,
   "rule": "Phonosemantic prefix class; never contains 'u' or 3+ vowels; collision-free against lexicon_2k.json.",
   "entries": [
     {
@@ -112,6 +112,22 @@
       "notes": "",
       "tags": [],
       "sem_class": "verb_action"
+    },
+    {
+      "word": "katiri",
+      "syls": [
+        "ka",
+        "ti",
+        "ri"
+      ],
+      "gloss": "align",
+      "definition_v2": "katiri rikoke",
+      "definition_v1": "katiri o rikoke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "noun_abstract"
     }
   ]
 }
