@@ -22,7 +22,7 @@ if exist "%~dp0AlphaLanguage.exe" (
 :menu
 cls
 echo ============================================================================
-echo   AlphaLanguage Launcher (v0.19.0)
+echo   AlphaLanguage Launcher (v0.19.1)
 echo ============================================================================
 echo   [1]  Unified Grand Trainer (recommended)
 echo   [2]  Ambient Descriptions Inspector (eval-only)
@@ -30,7 +30,7 @@ echo   [3]  41x21 World Explorer (Alleys / Open Landscape)
 echo   [4]  Discourse Listener Inspector (eval-only)
 echo   [5]  Recursive Syntax / Simple v1 (eval-only)
 echo   [6]  Compact AlphaLang v2 (eval-only)
-echo   [7]  Compact-R Radio Dialect (eval-only)
+echo   [7]  Dual Radio Dialects: Compact-R / Simple-R (eval-only)
 echo   [8]  Smart Word Coinage and Fast-Mapping (eval-only)
 echo   [9]  Multi-Agent 16x16 Survival PPO (eval-only)
 echo   [10] Tactical 20x20 6-Room PPO (eval-only)

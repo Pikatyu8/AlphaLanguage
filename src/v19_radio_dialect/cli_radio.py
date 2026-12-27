@@ -99,7 +99,8 @@ def _train_noise_hardened_listener(
     print(
         f"\nTraining Hardened {label} (bs={batch_size}, L={max_seq_len}, "
         f"clean={cfg.clean_batch_prob*100:.0f}%, burst={cfg.burst_batch_prob*100:.0f}%, "
-        f"part={cfg.part_drop_prob*100:.0f}%, iid 0..{cfg.train_drop_max*100:.0f}%) on {device}\n"
+        f"part={cfg.part_drop_prob*100:.0f}%, word={cfg.word_drop_prob*100:.0f}%, "
+        f"iid 0..{cfg.train_drop_max*100:.0f}%) on {device}\n"
     )
     print(
         f"{'Epoch':<7} | {'CleanAll':<8} | {'Env':<6} | {'Nodes':<6} | "
@@ -115,17 +116,23 @@ def _train_noise_hardened_listener(
             bx = x_tr[mb].to(device)
             ba = a_tr[mb].to(device)
             r = random.random()
-            if r < cfg.clean_batch_prob:
+            p_clean = cfg.clean_batch_prob
+            p_burst = p_clean + cfg.burst_batch_prob
+            p_part = p_burst + cfg.part_drop_prob
+            p_word = p_part + cfg.word_drop_prob
+            if r < p_clean:
                 bx_n, ba_n = bx, ba
-            elif r < cfg.clean_batch_prob + cfg.burst_batch_prob:
-                bx_n, ba_n = apply_burst_deletion(bx, ba, random.uniform(0.10, 0.35))
-            elif (
-                spans_tr is not None
-                and r < cfg.clean_batch_prob + cfg.burst_batch_prob + cfg.part_drop_prob
-            ):
-                part = random.choice(_TRAIN_DROP_PARTS)
-                sp_mb = [spans_tr[i] for i in mb.tolist()]
-                bx_n, ba_n = apply_part_deletion(bx, ba, sp_mb, part)
+            elif r < p_burst:
+                bx_n, ba_n = apply_burst_deletion(bx, ba, random.uniform(0.10, 0.45))
+            elif r < p_part:
+                if spans_tr is not None:
+                    part = random.choice(_TRAIN_DROP_PARTS)
+                    sp_mb = [spans_tr[i] for i in mb.tolist()]
+                    bx_n, ba_n = apply_part_deletion(bx, ba, sp_mb, part)
+                else:
+                    bx_n, ba_n = apply_real_deletion(bx, ba, random.uniform(0.0, cfg.train_drop_max))
+            elif r < p_word:
+                bx_n, ba_n = apply_word_deletion(bx, ba, random.uniform(0.10, 0.45))
             else:
                 bx_n, ba_n = apply_real_deletion(bx, ba, random.uniform(0.0, cfg.train_drop_max))
 

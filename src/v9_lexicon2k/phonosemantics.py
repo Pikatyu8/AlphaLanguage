@@ -15,7 +15,7 @@ class PrefixClass:
     description: str
 
 
-# All 32 content syllables (no 'u' — 'u' remains exclusively for the 23 grammar markers)
+# All 32 content syllables (no 'u' — 'u' remains exclusively for the 29 grammar markers)
 PREFIX_CLASSES: List[PrefixClass] = [
     # Function words & spatial/temporal deixis (pure vowels)
     PrefixClass("fn_rel",         "a",  "function",  "Preposition / Conjunction", "relation glue: of, to, in, and, but, if, because"),
