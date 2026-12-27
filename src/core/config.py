@@ -528,16 +528,18 @@ class CoinageConfig:
 class RadioConfig:
     seed: int = 42
 
-    # 4-layer Pre-LN Transformer trained on noise-robust Radio vR with random syllable dropouts
+    # 4-layer Pre-LN Transformer trained on Compact-R (radio dialect of Compact v2) with true syllable deletion
     train_docs: int = 18000
     eval_docs: int = 1000
-    max_seq_len: int = 416
+    max_seq_len: int = 288
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4
-    epochs: int = 14
+    epochs: int = 20
     batch_size: int = 64
     lr: float = 1e-3
     train_drop_max: float = 0.18
+    clean_batch_prob: float = 0.25
 
     ckpt_path: str = "bin/alpha_radio.bin"
+    noisy_v2_ckpt_path: str = "bin/alpha_compact_noisy.bin"

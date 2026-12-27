@@ -1,6 +1,7 @@
 from typing import Dict, List, Set, Tuple
 
 import torch
+import torch.nn.functional as F
 
 from src.v9_lexicon2k.grammar import (
     GRAMMAR_MARKERS,
@@ -13,7 +14,6 @@ from src.v11_ambient.ambient_vocab import AXIS_LOOKUP, MOOD_KEYS
 from src.v15_recursive_syntax.syntax_gen import (
     A_HEAD_SPECS,
     CLAUSE_SEP_TOK,
-    COND_ADJS,
     ENV_HEAD_SPECS,
     MAX_DEPTH,
     MIN_DEPTH,
@@ -26,163 +26,97 @@ from src.v15_recursive_syntax.syntax_gen import (
     render_rec_doc,
     sample_rec_doc,
 )
+from src.v16_compact_lang.compact_codec import (
+    compress_doc,
+    split_root_affixes,
+    translate_compact_to_simplified,
+)
+
+_SENTINELS: Set[str] = {
+    GRAMMAR_MARKERS["NEG"][0],   # "u"
+    GRAMMAR_MARKERS["Q"][0],     # "une"
+    GRAMMAR_MARKERS["IMP"][0],   # "uni"
+}
+
+
+def _frame_neg_words(words: List[str]) -> List[str]:
+    # Pre-pose standalone 'u' before any agglutinated Compact v2 word carrying a NEG suffix
+    neg_m = GRAMMAR_MARKERS["NEG"][0]
+    out: List[str] = []
+    for w in words:
+        _, affs = split_root_affixes(w)
+        if neg_m in affs:
+            out.append(neg_m)
+        out.append(w)
+    return out
 
 
 def render_radio_doc(sv: SyntaxVocab, doc: RecDoc) -> List[List[str]]:
-    """Render RecDoc in AlphaLang-R (noise-robust / fast-speech dialect).
+    """Render RecDoc in Compact-R (noise-robust radio dialect of Compact AlphaLang v2).
 
-    Rules:
-    - Zero agglutination (no vowel-hiatus words like 'keoukiune' or 'anorousaunou').
-    - NEG ('u') brackets every negated verb/adjective: 'u <word> u'.
-    - Mood markers (IMP 'uni' / Q 'une') echo at clause boundary.
-    - S3 appends an aviation-style action readback: '<tgt> [u?] go [u?] uni'.
+    Rules (built strictly on top of Compact v2 SOV / agglutinative / zero-marked clauses):
+    - Negated Compact v2 words are double-marked: standalone 'u' before the word + native trailing 'u'.
+    - Non-DECL mood echoes at end of S1 ('une' / 'uni'); 'une' echoes at end of Q.
+    - S3 appends a compact aviation readback: '<tgt> [u] <go-IMP[-NOT]>'.
     """
-    v1_clauses, _ = render_rec_doc(sv, doc)
-    s1_v1, s2_v1, s3_v1, q_v1, a_v1 = v1_clauses
+    v2_clauses, _ = compress_doc(sv, doc)
+    s1_v2, s2_v2, s3_v2, q_v2, a_v2 = v2_clauses
     neg_m = GRAMMAR_MARKERS["NEG"][0]
-    imp_m = GRAMMAR_MARKERS["IMP"][0]
     q_m = GRAMMAR_MARKERS["Q"][0]
 
-    lm_set: Set[str] = {sv.w(w) for w in AXIS_LOOKUP["landmark"][0]}
-    vb_set: Set[str] = {sv.w(w) for w in AXIS_LOOKUP["verb"][0]}
-    cadj_set: Set[str] = {sv.w(w) for w in COND_ADJS}
-    chg_w = sv.w("change")
-    go_w = sv.w("go")
+    # S1: frame negated verbs + echo non-DECL mood at clause end
+    s1_r = _frame_neg_words(s1_v2)
+    if doc.mood != 0:
+        s1_r.append(GRAMMAR_MARKERS[MOOD_KEYS[doc.mood]][0])
 
-    # S1: echo non-DECL mood before first landmark + bracket negated verbs with 'u'
-    s1_r: List[str] = []
-    mood_tok = GRAMMAR_MARKERS[MOOD_KEYS[doc.mood]][0] if doc.mood != 0 else ""
-    mood_echoed = False
-    prev_neg = False
-    for tok in s1_v1:
-        if mood_tok and not mood_echoed and tok in lm_set:
-            s1_r.append(mood_tok)
-            mood_echoed = True
-        s1_r.append(tok)
-        if prev_neg and tok in vb_set:
-            s1_r.append(neg_m)
-        prev_neg = tok == neg_m
+    # S2: frame negated cause verb / 'change'
+    s2_r = _frame_neg_words(s2_v2)
 
-    # S2: bracket negated verbs / 'change' with 'u'
-    s2_r: List[str] = []
-    prev_neg = False
-    for tok in s2_v1:
-        s2_r.append(tok)
-        if prev_neg and (tok in vb_set or tok == chg_w):
-            s2_r.append(neg_m)
-        prev_neg = tok == neg_m
-
-    # S3: bracket negated cond_adj and 'go' with 'u' + append action readback
-    s3_r: List[str] = []
-    prev_neg = False
-    for tok in s3_v1:
-        s3_r.append(tok)
-        if prev_neg and (tok in cadj_set or tok == go_w):
-            s3_r.append(neg_m)
-        prev_neg = tok == neg_m
-
-    tgt_w = sv.w(AXIS_LOOKUP["landmark"][0][doc.nodes[doc.tgt_idx].landmark])
-    s3_r.append(tgt_w)
-    if doc.act_neg:
-        s3_r.extend([neg_m, go_w, neg_m, imp_m])
+    # S3: frame negated cond_adj / 'go' + compact action readback
+    s3_r = _frame_neg_words(s3_v2)
+    tgt_tok = s3_v2[3]
+    go_tok = s3_v2[4]
+    if neg_m in split_root_affixes(go_tok)[1]:
+        s3_r.extend([tgt_tok, neg_m, go_tok])
     else:
-        s3_r.extend([go_w, imp_m])
+        s3_r.extend([tgt_tok, go_tok])
 
-    # S4 Q: echo 'une' at end of question; S4 A: bracket negated verb with 'u'
-    q_r = list(q_v1) + [q_m]
-    a_r: List[str] = []
-    prev_neg = False
-    for tok in a_v1:
-        a_r.append(tok)
-        if prev_neg and tok in vb_set:
-            a_r.append(neg_m)
-        prev_neg = tok == neg_m
-
+    # S4 Q: echo 'une' at end; S4 A: frame negated verb
+    q_r = list(q_v2) + [q_m]
+    a_r = _frame_neg_words(a_v2)
     return [s1_r, s2_r, s3_r, q_r, a_r]
 
 
-def strip_radio_to_v1(sv: SyntaxVocab, radio_clauses: List[List[str]]) -> List[List[str]]:
-    """Losslessly convert AlphaLang-R back into Simplified AlphaLang v1."""
+def strip_radio_to_compact(radio_clauses: List[List[str]]) -> List[List[str]]:
+    """Losslessly convert Compact-R back into exact Compact AlphaLang v2."""
     neg_m = GRAMMAR_MARKERS["NEG"][0]
-    imp_m = GRAMMAR_MARKERS["IMP"][0]
     q_m = GRAMMAR_MARKERS["Q"][0]
-    mood_set = {imp_m, q_m}
-
-    lm_set: Set[str] = {sv.w(w) for w in AXIS_LOOKUP["landmark"][0]}
-    vb_set: Set[str] = {sv.w(w) for w in AXIS_LOOKUP["verb"][0]}
-    cadj_set: Set[str] = {sv.w(w) for w in COND_ADJS}
-    dst_set: Set[str] = {sv.w(w) for w in AXIS_LOOKUP["distance"][0]}
-    chg_w = sv.w("change")
-    go_w = sv.w("go")
-
     r1, r2, r3, rq, ra = radio_clauses
 
-    # S1: strip mood echo right before first landmark + trailing 'u' after verbs
-    s1_tmp = list(r1)
-    if s1_tmp and s1_tmp[0] in mood_set:
-        first_lm = next((i for i, t in enumerate(s1_tmp) if t in lm_set), -1)
-        if first_lm > 0 and s1_tmp[first_lm - 1] == s1_tmp[0]:
-            del s1_tmp[first_lm - 1]
-    s1_out: List[str] = []
-    skip_u = False
-    for tok in s1_tmp:
-        if skip_u and tok == neg_m:
-            skip_u = False
-            continue
-        skip_u = False
-        s1_out.append(tok)
-        if tok in vb_set:
-            skip_u = True
-
-    # S2: strip trailing 'u' after verb / 'change'
-    s2_out: List[str] = []
-    skip_u = False
-    for tok in r2:
-        if skip_u and tok == neg_m:
-            skip_u = False
-            continue
-        skip_u = False
-        s2_out.append(tok)
-        if tok in vb_set or tok == chg_w:
-            skip_u = True
-
-    # S3: cut off readback right after first distance token + strip trailing 'u' after adj / 'go'
-    cut_idx = next((i + 1 for i, t in enumerate(r3) if t in dst_set), len(r3))
-    s3_out: List[str] = []
-    skip_u = False
-    for tok in r3[:cut_idx]:
-        if skip_u and tok == neg_m:
-            skip_u = False
-            continue
-        skip_u = False
-        s3_out.append(tok)
-        if tok in cadj_set or tok == go_w:
-            skip_u = True
-
-    # S4 Q: strip trailing 'une' echo; S4 A: strip trailing 'u' after verb
-    q_out = rq[:-1] if rq and rq[-1] == q_m else list(rq)
-    a_out: List[str] = []
-    skip_u = False
-    for tok in ra:
-        if skip_u and tok == neg_m:
-            skip_u = False
-            continue
-        skip_u = False
-        a_out.append(tok)
-        if tok in vb_set:
-            skip_u = True
-
+    # Standalone 'u'/'une'/'uni' never occur in raw Compact v2 (always agglutinated)
+    s1_out = [w for w in r1 if w not in _SENTINELS]
+    s2_out = [w for w in r2 if w != neg_m]
+    s3_out = [w for w in r3 if w != neg_m][:7]
+    q_out = [w for w in rq if w != q_m]
+    a_out = [w for w in ra if w != neg_m]
     return [s1_out, s2_out, s3_out, q_out, a_out]
+
+
+def strip_radio_to_v1(sv: SyntaxVocab, radio_clauses: List[List[str]]) -> List[List[str]]:
+    """Losslessly convert Compact-R -> Compact v2 -> Simplified AlphaLang v1."""
+    c2 = strip_radio_to_compact(radio_clauses)
+    _, v1_al, _ = translate_compact_to_simplified(sv, c2)
+    return v1_al
 
 
 def encode_radio_doc(
     sv: SyntaxVocab, doc: RecDoc, max_seq_len: int
 ) -> Tuple[List[int], List[int], List[bool], int]:
     clauses = render_radio_doc(sv, doc)
-    which_w = sv.w("which")
+    lm_set: Set[str] = {sv.w(w) for w in AXIS_LOOKUP["landmark"][0]}
     ids: List[int] = []
     sep_pos: List[int] = []
-    ri_pos: List[int] = []
+    node_pos: List[int] = []
     word_count = sum(len(c) for c in clauses)
 
     for ci, words in enumerate(clauses):
@@ -191,20 +125,24 @@ def encode_radio_doc(
         for wi, w in enumerate(words):
             if wi > 0:
                 ids.append(SPACE_TOK)
-            if ci == 0 and w == which_w:
-                ri_pos.append(len(ids))
+            if ci == 0 and w not in _SENTINELS:
+                root, _ = split_root_affixes(w)
+                if root in lm_set:
+                    node_pos.append(len(ids))
             for syl in parse_syllables(w):
                 ids.append(SYL_TO_ID[syl])
 
-    if len(ri_pos) != doc.depth:
-        raise RuntimeError(f"Expected {doc.depth} 'which' markers in Radio S1, got {len(ri_pos)}.")
+    if len(node_pos) != doc.depth:
+        raise RuntimeError(
+            f"Expected {doc.depth} landmark roots in Compact-R S1, got {len(node_pos)}."
+        )
     if len(ids) > max_seq_len:
         raise ValueError(
-            f"Radio doc length {len(ids)} ({word_count} words) exceeds max_seq_len={max_seq_len}."
+            f"Compact-R doc length {len(ids)} ({word_count} words) exceeds max_seq_len={max_seq_len}."
         )
     ids.extend([PAD_TOK] * (max_seq_len - len(ids)))
 
-    node_anchors = ri_pos + [0] * (MAX_DEPTH - doc.depth)
+    node_anchors = node_pos + [0] * (MAX_DEPTH - doc.depth)
     node_mask = [k < doc.depth for k in range(MAX_DEPTH)]
     anchors = [sep_pos[0], *node_anchors, sep_pos[1], sep_pos[2], sep_pos[3], sep_pos[4]]
     return ids, anchors, node_mask, word_count
@@ -281,27 +219,62 @@ def generate_radio_dataset(
     return x, anc, nm, y, wc, docs
 
 
-def apply_channel_noise(tok_ids: torch.Tensor, drop_prob: float) -> torch.Tensor:
-    """Drop random non-PAD, non-SEP syllables (mask to PAD_TOK) to simulate radio static / fast speech."""
+def _compact_keep(
+    toks: torch.Tensor, ancs: torch.Tensor, keep: torch.Tensor
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    order = (~keep).long().argsort(dim=1, stable=True)
+    out_toks = toks.gather(1, order)
+    out_toks = torch.where(keep.gather(1, order), out_toks, torch.zeros_like(out_toks))
+    prefix_before = keep.long().cumsum(dim=1) - keep.long()
+    max_idx = (keep.long().sum(dim=1, keepdim=True) - 1).clamp(min=0)
+    out_ancs = torch.minimum(prefix_before.gather(1, ancs), max_idx)
+    return out_toks, out_ancs
+
+
+def apply_real_deletion(
+    tok_ids: torch.Tensor,
+    anchor_pos: torch.Tensor,
+    drop_prob: float,
+) -> Tuple[torch.Tensor, torch.Tensor]:
+    """Delete random syllables and shift remaining tokens left (no PAD-hole or double-space leak)."""
     if drop_prob <= 0.0:
-        return tok_ids
-    droppable = (tok_ids != PAD_TOK) & (tok_ids != CLAUSE_SEP_TOK)
-    drop_mask = droppable & (torch.rand(tok_ids.shape, device=tok_ids.device) < drop_prob)
-    return torch.where(drop_mask, torch.zeros_like(tok_ids), tok_ids)
+        return tok_ids, anchor_pos
+    B, L = tok_ids.shape
+    non_pad = tok_ids != PAD_TOK
+    droppable = non_pad & (tok_ids != CLAUSE_SEP_TOK) & (tok_ids != SPACE_TOK)
+    drop_mask = droppable & (torch.rand((B, L), device=tok_ids.device) < drop_prob)
+    keep1 = non_pad & (~drop_mask)
+    toks, ancs = _compact_keep(tok_ids, anchor_pos, keep1)
+
+    # Collapse repeated / leading spaces left when a 1-syllable word (e.g. standalone 'u') drops
+    prev_t = F.pad(toks[:, :-1], (1, 0), value=PAD_TOK)
+    keep2 = (toks != PAD_TOK) & ~(
+        (toks == SPACE_TOK)
+        & ((prev_t == SPACE_TOK) | (prev_t == CLAUSE_SEP_TOK) | (prev_t == PAD_TOK))
+    )
+    toks, ancs = _compact_keep(toks, ancs, keep2)
+
+    # Strip trailing space right before CLAUSE_SEP_TOK or PAD_TOK
+    next_t = F.pad(toks[:, 1:], (0, 1), value=PAD_TOK)
+    keep3 = (toks != PAD_TOK) & ~(
+        (toks == SPACE_TOK)
+        & ((next_t == CLAUSE_SEP_TOK) | (next_t == PAD_TOK))
+    )
+    return _compact_keep(toks, ancs, keep3)
 
 
 def measure_radio_stats(sv: SyntaxVocab, docs: List[RecDoc]) -> Dict[str, float]:
-    from src.v16_compact_lang.compact_codec import compress_doc
-
     v2_w = v1_w = vr_w = 0
     v2_s = v1_s = vr_s = 0
-    rt_ok = 0
+    rt_v2 = rt_v1 = 0
     for doc in docs:
         v1_al, _ = render_rec_doc(sv, doc)
         v2_al, _ = compress_doc(sv, doc)
         vr_al = render_radio_doc(sv, doc)
+        if strip_radio_to_compact(vr_al) == v2_al:
+            rt_v2 += 1
         if strip_radio_to_v1(sv, vr_al) == v1_al:
-            rt_ok += 1
+            rt_v1 += 1
         fv1 = [w for c in v1_al for w in c]
         fv2 = [w for c in v2_al for w in c]
         fvr = [w for c in vr_al for w in c]
@@ -320,7 +293,8 @@ def measure_radio_stats(sv: SyntaxVocab, docs: List[RecDoc]) -> Dict[str, float]
         "v2_s": v2_s / n,
         "v1_s": v1_s / n,
         "vr_s": vr_s / n,
-        "overhead_vs_v1": 100.0 * (vr_w / max(1, v1_w) - 1.0),
         "overhead_vs_v2": 100.0 * (vr_w / max(1, v2_w) - 1.0),
-        "roundtrip": rt_ok / n,
+        "overhead_vs_v1": 100.0 * (vr_w / max(1, v1_w) - 1.0),
+        "rt_v2": rt_v2 / n,
+        "rt_v1": rt_v1 / n,
     }
