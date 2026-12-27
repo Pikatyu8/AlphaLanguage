@@ -1,7 +1,7 @@
 # AlphaLanguage 2K Lexicon (Phonosemantic + CEFR A1-B1 + Google Books Zipf)
 
 - **Total lexical roots:** 2214
-- **Grammar markers (u-prefix):** 23
+- **Grammar markers (u-prefix):** 29
 - **Syllable inventory (33):** `a, e, i, o, ka, ke, ki, ko, ma, me, mi, mo, na, ne, ni, no, ra, re, ri, ro, sa, se, si, so, ta, te, ti, to, la, le, li, lo, u`
 - **Rules:** Content roots NEVER contain `u` and NEVER contain 3+ consecutive vowels. First syllable encodes POS & semantic class.
 
@@ -47,28 +47,34 @@
 | Key | Marker | Group | Meaning |
 |---|---|---|---|
 | `NEG` | `u` | Polarity | not / negation |
-| `REL_1_1` | `una` | Arity | one-to-one (1:1) |
-| `REL_1_N` | `ura` | Arity | one-to-many (1:N) |
-| `REL_N_1` | `usa` | Arity | many-to-one (N:1) |
-| `REL_N_M` | `uta` | Arity | many-to-many (N:M) |
 | `PAST` | `uka` | Tense | past tense |
 | `PRES` | `uke` | Tense | present tense |
 | `FUT` | `uki` | Tense | future tense |
 | `PROG` | `uko` | Tense | ongoing / progressive |
 | `PERF` | `uma` | Tense | completed / perfect |
 | `COND` | `ume` | Tense | conditional / would |
+| `SOME` | `umi` | Number | some |
+| `NONE` | `umo` | Number | none / zero |
 | `SG` | `ula` | Number | singular (1) |
 | `DU` | `ule` | Number | dual (2) |
 | `PL` | `uli` | Number | plural (many) |
 | `ALL` | `ulo` | Number | all / every |
-| `SOME` | `umi` | Number | some |
-| `NONE` | `umo` | Number | none / zero |
-| `Q` | `une` | Mood | question marker |
-| `IMP` | `uni` | Mood | command / imperative |
-| `PASS` | `uno` | Voice | passive voice (obj -> subj) |
+| `REL_1_1` | `uta` | Arity | one-to-one (1:1) |
+| `REL_1_N` | `ute` | Arity | one-to-many (1:N) |
+| `REL_N_1` | `uti` | Arity | many-to-one (N:1) |
+| `REL_N_M` | `uto` | Arity | many-to-many (N:M) |
+| `DECL` | `usa` | Mood | declarative statement |
+| `Q` | `use` | Mood | question marker |
+| `IMP` | `usi` | Mood | command / imperative |
+| `PASS` | `uso` | Voice | passive voice (obj -> subj) |
+| `VERB` | `ura` | Derive | verbalizer (make verb) |
 | `NOM` | `ure` | Derive | nominalizer (make noun) |
 | `ADJ` | `uri` | Derive | adjectivizer (make adj) |
 | `ADV` | `uro` | Derive | adverbializer (make adv) |
+| `AGT` | `una` | Role | agent / subject role |
+| `PAT` | `une` | Role | patient / object role |
+| `CAUS` | `uni` | Role | cause / condition role |
+| `TGT` | `uno` | Role | target / destination role |
 
 ## Lexical Roots (Sorted by Real Frequency)
 

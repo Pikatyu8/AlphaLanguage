@@ -161,7 +161,13 @@ def _run_evals(
     print(f"  Def-Swap S1<->S2 (250): {sw*100:5.1f}%")
 
 
-def run_coinage_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_coinage_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
+):
     cfg = CoinageConfig()
     if ckpt_path is not None:
         cfg.ckpt_path = ckpt_path
@@ -206,7 +212,14 @@ def run_coinage_mode(device: torch.device, eval_only: bool, ckpt_path: str | Non
     print("q - Quit")
     print("=" * 78)
 
-    notify_ready("AlphaLanguage - Word Coinage Ready", "FastMapListener & Coinage Lab ready.")
+    if not no_notif:
+        notify_ready(
+            "AlphaLanguage - Word Coinage Ready",
+            "FastMapListener & Coinage Lab ready.",
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1-5 / q]: ").strip().lower()

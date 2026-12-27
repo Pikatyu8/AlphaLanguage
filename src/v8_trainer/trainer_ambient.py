@@ -89,7 +89,10 @@ def _print_interlinear(al_words: List[str], en_gloss: List[str], width: int = 8)
 
 def _show_cheatsheet(lex: AmbientLexicon):
     print("\n" + "=" * 78)
-    print("AMBIENT CHEAT SHEET (97 disjoint roots + all 23 u-markers)")
+    print(
+        f"AMBIENT CHEAT SHEET ({sum(len(w) for _, w, _, _ in LEXICAL_AXES)} disjoint roots "
+        f"+ all {len(GRAMMAR_MARKERS)} u-markers)"
+    )
     print("=" * 78)
     print("\n[Grammar u-markers]")
     for k in AMB_MARKER_KEYS:
@@ -99,8 +102,9 @@ def _show_cheatsheet(lex: AmbientLexicon):
     for axis, words, omit, adj_set in LEXICAL_AXES:
         tag = " (optional)" if omit else ""
         print(f"\n[{axis}{tag}]")
+        adj_m = GRAMMAR_MARKERS["ADJ"][0]
         pairs = [
-            f"{lex.word_for(w)}{' uri' if w in adj_set else ''}={w}"
+            f"{lex.word_for(w)}{' ' + adj_m if w in adj_set else ''}={w}"
             for w in words
         ]
         for i in range(0, len(pairs), 4):

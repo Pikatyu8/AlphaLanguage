@@ -3,10 +3,12 @@ from typing import Dict, List, Set, Tuple
 import torch
 
 from src.v9_lexicon2k.grammar import (
+    ALL_PREFIX_VALUES,
     ARITY_KEYS,
     GRAMMAR_MARKERS,
     NUMBER_KEYS,
     PAD_TOK,
+    PREFIX_MARKERS,
     SPACE_TOK,
     SYL_TO_ID,
     TENSE_KEYS,
@@ -14,10 +16,10 @@ from src.v9_lexicon2k.grammar import (
 )
 from src.v11_ambient.ambient_vocab import AXIS_LOOKUP, MOOD_KEYS
 from src.v15_recursive_syntax.syntax_gen import (
+    A_HEAD_SPECS,
     CAUSAL_CONNS,
     CLAUSE_SEP_TOK,
     COND_ADJS,
-    EFF_CONNS,
     ENV_HEAD_SPECS,
     MAX_DEPTH,
     MIN_DEPTH,
@@ -26,7 +28,6 @@ from src.v15_recursive_syntax.syntax_gen import (
     REL_WORDS,
     S2_HEAD_SPECS,
     S3_HEAD_SPECS,
-    A_HEAD_SPECS,
     RecDoc,
     RecNode,
     SyntaxVocab,
@@ -35,7 +36,7 @@ from src.v15_recursive_syntax.syntax_gen import (
     sample_rec_doc,
 )
 
-# Zero-marked defaults (0 syllables on the wire!):
+# Zero-marked defaults (0 syllables on the wire in Compact v2):
 # DECL (mood=0), PRES (tense=1), SG (number=0), REL_1_1 (arity=0), ACT (voice=0), AFF (pol=0)
 _DEFAULT_MOOD = 0
 _DEFAULT_TENSE = TENSE_KEYS.index("PRES")  # 1
@@ -47,35 +48,59 @@ _TENSE_BY_M = {GRAMMAR_MARKERS[k][0]: i for i, k in enumerate(TENSE_KEYS) if i !
 _NUM_BY_M = {GRAMMAR_MARKERS[k][0]: i for i, k in enumerate(NUMBER_KEYS) if i != _DEFAULT_NUMBER}
 _ARITY_BY_M = {GRAMMAR_MARKERS[k][0]: i for i, k in enumerate(ARITY_KEYS) if i != _DEFAULT_ARITY}
 
+_CAUS_PFX = GRAMMAR_MARKERS["CAUS"][0]  # "uni"
+_TGT_PFX = GRAMMAR_MARKERS["TGT"][0]    # "uno"
+_EFF_PFX = PREFIX_MARKERS["EFF"]        # "ue"
 
-def _glue(root: str, affixes: List[str]) -> str:
-    # Prefix-free rule: all non-NEG markers are 'u'+CV; NEG ('u') is ALWAYS placed last
+def _glue(
+    root: str,
+    affixes: List[str],
+    prefixes: List[str] | None = None,
+) -> str:
+    # Prefix-free rule:
+    # - 2-syl u-prefixes (role/scope) appear before the root
+    # - all non-NEG suffixes are 2-syl u+X; NEG ('u') is ALWAYS placed last
+    pfx = "".join(p for p in (prefixes or []) if p)
     non_neg = [a for a in affixes if a and a != "u"]
     has_neg = any(a == "u" for a in affixes)
-    return root + "".join(non_neg) + ("u" if has_neg else "")
+    return pfx + root + "".join(non_neg) + ("u" if has_neg else "")
 
-
-def split_root_affixes(word: str) -> Tuple[str, List[str]]:
-    """Losslessly split any agglutinated AlphaLang v2 word back into (root, [u-markers])."""
+def split_word_parts(word: str) -> Tuple[List[str], str, List[str]]:
+    """Losslessly split any prefixed/suffixed AlphaLang word into (prefixes, root, suffixes)."""
     syls = parse_syllables(word)
-    first_u = next((i for i, s in enumerate(syls) if s == "u"), len(syls))
-    root = "".join(syls[:first_u])
-    affs: List[str] = []
-    i = first_u
-    while i < len(syls):
-        if syls[i] != "u":
-            raise ValueError(f"Unexpected syllable '{syls[i]}' after 'u' in '{word}'.")
-        if i + 1 < len(syls) and syls[i + 1] != "u":
-            affs.append("u" + syls[i + 1])
+    prefixes: List[str] = []
+    i = 0
+    # Consume leading 2-syllable prefixes only when a root syllable follows (avoids misreading standalone markers)
+    while i + 2 < len(syls) and syls[i] == "u" and syls[i + 1] != "u":
+        cand = "u" + syls[i + 1]
+        if cand in ALL_PREFIX_VALUES:
+            prefixes.append(cand)
             i += 2
         else:
-            affs.append("u")
-            i += 1
-    return root, affs
+            break
 
+    first_u = next((j for j in range(i, len(syls)) if syls[j] == "u"), len(syls))
+    root = "".join(syls[i:first_u])
+    suffixes: List[str] = []
+    j = first_u
+    while j < len(syls):
+        if syls[j] != "u":
+            raise ValueError(f"Unexpected syllable '{syls[j]}' after 'u' in '{word}'.")
+        if j + 1 < len(syls) and syls[j + 1] != "u":
+            suffixes.append("u" + syls[j + 1])
+            j += 2
+        else:
+            suffixes.append("u")
+            j += 1
+    return prefixes, root, suffixes
+
+def split_root_affixes(word: str) -> Tuple[str, List[str]]:
+    """Backwards-compatible helper returning (root, prefixes + suffixes)."""
+    pfxs, root, sfxs = split_word_parts(word)
+    return root, pfxs + sfxs
 
 def compress_doc(sv: SyntaxVocab, doc: RecDoc) -> Tuple[List[List[str]], List[List[str]]]:
-    """Encode RecDoc into ultra-dense SOV/agglutinative/zero-marked Compact AlphaLang v2."""
+    """Encode RecDoc into SOV / prefix-role / agglutinative-suffix / zero-marked Compact v2."""
     # S1: [time(+tense)(+mood)] [weather] [hum?] [temp(+NOM)] [light(+ADV)] [atmo?]  [N0..N_{d-1}]
     env_affs: List[str] = []
     if doc.tense != _DEFAULT_TENSE:
@@ -143,8 +168,7 @@ def compress_doc(sv: SyntaxVocab, doc: RecDoc) -> Tuple[List[List[str]], List[Li
             s1_al.append(sv.w(rw))
             s1_en.append(rw)
 
-    # S2 (SOV, agglutinative, zero-marked 'then'):
-    # [causal_conn] [cause_lm] [cause_verb(+tense)(+NEG)] [therefore?] [eff_lm] [change(+tense)(+NEG)]
+    # S2 (SOV, explicit CAUS 'uni-' / EFF 'ue-' role prefixes, zero-marked 'then'):
     c_nd = doc.nodes[doc.cause_idx]
     e_nd = doc.nodes[doc.eff_idx]
     cc_en = CAUSAL_CONNS[doc.causal_conn]
@@ -170,16 +194,19 @@ def compress_doc(sv: SyntaxVocab, doc: RecDoc) -> Tuple[List[List[str]], List[Li
         ef_aff.append(GRAMMAR_MARKERS["NEG"][0])
         ef_gl.append("NOT")
 
-    s2_al = [sv.w(cc_en), sv.w(c_lm_en), _glue(sv.w(cv_en), ca_aff)]
-    s2_en = [cc_en, c_lm_en, "-".join(ca_gl)]
+    s2_al = [
+        sv.w(cc_en),
+        _glue(sv.w(c_lm_en), [], [_CAUS_PFX]),
+        _glue(sv.w(cv_en), ca_aff),
+    ]
+    s2_en = [cc_en, f"CAUS-{c_lm_en}", "-".join(ca_gl)]
     if doc.eff_conn == 1:  # 'then' is zero-marked; 'therefore' explicit
         s2_al.append(sv.w("therefore"))
         s2_en.append("therefore")
-    s2_al.extend([sv.w(e_lm_en), _glue(sv.w("change"), ef_aff)])
-    s2_en.extend([e_lm_en, "-".join(ef_gl)])
+    s2_al.extend([_glue(sv.w(e_lm_en), [], [_EFF_PFX]), _glue(sv.w("change"), ef_aff)])
+    s2_en.extend([f"EFF-{e_lm_en}", "-".join(ef_gl)])
 
-    # S3 (SOV, no 'be'/'PRES'/'then'/'to'!):
-    # [if] [cond_lm] [cond_adj(+NEG)] [tgt_lm] [go-IMP(+NEG)] [pos] [dist]
+    # S3 (SOV, explicit CAUS/COND 'uni-' / TGT 'uno-' role prefixes, no 'be'/'PRES'/'then'/'to'):
     cd_nd = doc.nodes[doc.cond_idx]
     tg_nd = doc.nodes[doc.tgt_idx]
     cd_en = AXIS_LOOKUP["landmark"][0][cd_nd.landmark]
@@ -191,24 +218,24 @@ def compress_doc(sv: SyntaxVocab, doc: RecDoc) -> Tuple[List[List[str]], List[Li
     go_aff = [GRAMMAR_MARKERS["IMP"][0]] + ([GRAMMAR_MARKERS["NEG"][0]] if doc.act_neg else [])
     s3_al = [
         sv.w("if"),
-        sv.w(cd_en),
+        _glue(sv.w(cd_en), [], [_CAUS_PFX]),
         _glue(sv.w(cadj_en), [GRAMMAR_MARKERS["NEG"][0]] if doc.cond_neg else []),
-        sv.w(tg_en),
+        _glue(sv.w(tg_en), [], [_TGT_PFX]),
         _glue(sv.w("go"), go_aff),
         sv.w(tpos_en),
         sv.w(tdist_en),
     ]
     s3_en = [
         "if",
-        cd_en,
+        f"CAUS-{cd_en}",
         cadj_en + ("-NOT" if doc.cond_neg else ""),
-        tg_en,
+        f"TGT-{tg_en}",
         "go-IMP" + ("-NOT" if doc.act_neg else ""),
         tpos_en,
         tdist_en,
     ]
 
-    # S4 Q&A (ultra-compact head-final, zero-marked PRES/where/because/to)
+    # S4 Q&A (head-final, role-prefixed, zero-marked PRES/where/because/to)
     if doc.q_type == 0:
         ch_nd = doc.nodes[doc.q_arg_idx]
         pr_nd = doc.nodes[doc.q_arg_idx - 1]
@@ -225,26 +252,33 @@ def compress_doc(sv: SyntaxVocab, doc: RecDoc) -> Tuple[List[List[str]], List[Li
             a_al.append(sv.w(pc_en))
             a_en.append(pc_en)
     elif doc.q_type == 1:
-        q_al = [sv.w(e_lm_en), _glue(sv.w("why"), [GRAMMAR_MARKERS["Q"][0]])]
-        q_en = [e_lm_en, "why-Q"]
+        q_al = [
+            _glue(sv.w(e_lm_en), [], [_EFF_PFX]),
+            _glue(sv.w("why"), [GRAMMAR_MARKERS["Q"][0]]),
+        ]
+        q_en = [f"EFF-{e_lm_en}", "why-Q"]
         a_al = [
-            sv.w(c_lm_en),
+            _glue(sv.w(c_lm_en), [], [_CAUS_PFX]),
             _glue(sv.w(cv_en), [GRAMMAR_MARKERS["NEG"][0]] if doc.cause_neg else []),
         ]
-        a_en = [c_lm_en, cv_en + ("-NOT" if doc.cause_neg else "")]
+        a_en = [f"CAUS-{c_lm_en}", cv_en + ("-NOT" if doc.cause_neg else "")]
     else:
         q_al = [
-            sv.w(cd_en),
-            sv.w(tg_en),
+            _glue(sv.w(cd_en), [], [_CAUS_PFX]),
+            _glue(sv.w(tg_en), [], [_TGT_PFX]),
             _glue(sv.w("go"), [GRAMMAR_MARKERS["FUT"][0], GRAMMAR_MARKERS["Q"][0]]),
         ]
-        q_en = [cd_en, tg_en, "go-FUT-Q"]
+        q_en = [f"CAUS-{cd_en}", f"TGT-{tg_en}", "go-FUT-Q"]
         a_aff = [GRAMMAR_MARKERS["FUT"][0]] + ([GRAMMAR_MARKERS["NEG"][0]] if doc.act_neg else [])
-        a_al = [sv.w(tg_en), _glue(sv.w("go"), a_aff), sv.w(tpos_en), sv.w(tdist_en)]
-        a_en = [tg_en, "go-FUT" + ("-NOT" if doc.act_neg else ""), tpos_en, tdist_en]
+        a_al = [
+            _glue(sv.w(tg_en), [], [_TGT_PFX]),
+            _glue(sv.w("go"), a_aff),
+            sv.w(tpos_en),
+            sv.w(tdist_en),
+        ]
+        a_en = [f"TGT-{tg_en}", "go-FUT" + ("-NOT" if doc.act_neg else ""), tpos_en, tdist_en]
 
     return [s1_al, s2_al, s3_al, q_al, a_al], [s1_en, s2_en, s3_en, q_en, a_en]
-
 
 def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> RecDoc:
     """Losslessly parse raw Compact AlphaLang v2 text directly back into a full RecDoc."""
@@ -265,9 +299,9 @@ def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> R
     cc_m = {sv.w(w): i for i, w in enumerate(CAUSAL_CONNS)}
     cadj_m = {sv.w(w): i for i, w in enumerate(COND_ADJS)}
 
-    s1, s2, s3, sq, sa = al_clauses
+    s1, s2, s3, sq, _ = al_clauses
     p = 0
-    r0, a0 = split_root_affixes(s1[p])
+    _, r0, a0 = split_word_parts(s1[p])
     p += 1
     time_i = time_m[r0]
     tense_i = next((_TENSE_BY_M[a] for a in a0 if a in _TENSE_BY_M), _DEFAULT_TENSE)
@@ -279,12 +313,12 @@ def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> R
     if s1[p] in hum_m:
         hum_i = hum_m[s1[p]]
         p += 1
-    rt, at = split_root_affixes(s1[p])
+    _, rt, at = split_word_parts(s1[p])
     p += 1
     tmp_i = tmp_m[rt]
     temp_nom = 1 if GRAMMAR_MARKERS["NOM"][0] in at else 0
 
-    rl, al_a = split_root_affixes(s1[p])
+    _, rl, al_a = split_word_parts(s1[p])
     p += 1
     lgt_i = lgt_m[rl]
     light_adv = 1 if GRAMMAR_MARKERS["ADV"][0] in al_a else 0
@@ -296,7 +330,7 @@ def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> R
 
     nodes: List[RecNode] = []
     while p < len(s1):
-        rn, an = split_root_affixes(s1[p])
+        _, rn, an = split_word_parts(s1[p])
         p += 1
         lm_i = lm_m[rn]
         num_i = next((_NUM_BY_M[a] for a in an if a in _NUM_BY_M), _DEFAULT_NUMBER)
@@ -306,7 +340,7 @@ def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> R
         if s1[p] in col_m:
             col_i = col_m[s1[p]]
             p += 1
-        rv, av = split_root_affixes(s1[p])
+        _, rv, av = split_word_parts(s1[p])
         p += 1
         vb_i = vb_m[rv]
         ar_i = next((_ARITY_BY_M[a] for a in av if a in _ARITY_BY_M), _DEFAULT_ARITY)
@@ -331,9 +365,10 @@ def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> R
     q = 0
     cc_i = cc_m[s2[q]]
     q += 1
-    cause_idx = lm_to_idx[lm_m[s2[q]]]
+    _, rc_lm, _ = split_word_parts(s2[q])
+    cause_idx = lm_to_idx[lm_m[rc_lm]]
     q += 1
-    _, acv = split_root_affixes(s2[q])
+    _, _, acv = split_word_parts(s2[q])
     q += 1
     cause_tense = next((_TENSE_BY_M[a] for a in acv if a in _TENSE_BY_M), _DEFAULT_TENSE)
     cause_neg = 1 if "u" in acv else 0
@@ -341,32 +376,37 @@ def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> R
     if s2[q] == sv.w("therefore"):
         eff_conn = 1
         q += 1
-    eff_idx = lm_to_idx[lm_m[s2[q]]]
+    _, re_lm, _ = split_word_parts(s2[q])
+    eff_idx = lm_to_idx[lm_m[re_lm]]
     q += 1
-    _, aef = split_root_affixes(s2[q])
+    _, _, aef = split_word_parts(s2[q])
     eff_tense = next((_TENSE_BY_M[a] for a in aef if a in _TENSE_BY_M), _DEFAULT_TENSE)
     eff_neg = 1 if "u" in aef else 0
 
     # S3
-    cond_idx = lm_to_idx[lm_m[s3[1]]]
-    rcj, acj = split_root_affixes(s3[2])
+    _, rcd_lm, _ = split_word_parts(s3[1])
+    cond_idx = lm_to_idx[lm_m[rcd_lm]]
+    _, rcj, acj = split_word_parts(s3[2])
     cond_adj = cadj_m[rcj]
     cond_neg = 1 if "u" in acj else 0
-    tgt_idx = lm_to_idx[lm_m[s3[3]]]
-    _, ago = split_root_affixes(s3[4])
+    _, rtg_lm, _ = split_word_parts(s3[3])
+    tgt_idx = lm_to_idx[lm_m[rtg_lm]]
+    _, _, ago = split_word_parts(s3[4])
     act_neg = 1 if "u" in ago else 0
 
     # S4
     if len(sq) == 3:
         q_type = 2
-        q_arg_idx = lm_to_idx[lm_m[sq[1]]]
-    elif sq[1] == sv.w("why") + GRAMMAR_MARKERS["Q"][0]:
+        _, rq_tg, _ = split_word_parts(sq[1])
+        q_arg_idx = lm_to_idx[lm_m[rq_tg]]
+    elif split_word_parts(sq[1])[1] == sv.w("why"):
         q_type = 1
-        q_arg_idx = lm_to_idx[lm_m[sq[0]]]
+        _, rq_ef, _ = split_word_parts(sq[0])
+        q_arg_idx = lm_to_idx[lm_m[rq_ef]]
     else:
         q_type = 0
-        rcq, _ = split_root_affixes(sq[0])
-        q_arg_idx = lm_to_idx[lm_m[rcq]]
+        _, rq_ch, _ = split_word_parts(sq[0])
+        q_arg_idx = lm_to_idx[lm_m[rq_ch]]
 
     doc = RecDoc(
         depth=len(nodes),
@@ -402,14 +442,12 @@ def decompress_compact_to_doc(sv: SyntaxVocab, al_clauses: List[List[str]]) -> R
     doc.ans_kind, doc.ans_pol = _compute_qa_answer(doc)
     return doc
 
-
 def translate_compact_to_simplified(
     sv: SyntaxVocab, compact_clauses: List[List[str]]
 ) -> Tuple[RecDoc, List[List[str]], List[List[str]]]:
     doc = decompress_compact_to_doc(sv, compact_clauses)
     v1_al, v1_en = render_rec_doc(sv, doc)
     return doc, v1_al, v1_en
-
 
 def encode_compact_doc(
     sv: SyntaxVocab, doc: RecDoc, max_seq_len: int
@@ -428,7 +466,7 @@ def encode_compact_doc(
             if wi > 0:
                 ids.append(SPACE_TOK)
             if ci == 0:
-                root, _ = split_root_affixes(w)
+                _, root, _ = split_word_parts(w)
                 if root in lm_set:
                     node_pos.append(len(ids))
             for syl in parse_syllables(w):
@@ -446,7 +484,6 @@ def encode_compact_doc(
     node_mask = [k < doc.depth for k in range(MAX_DEPTH)]
     anchors = [sep_pos[0], *node_anchors, sep_pos[1], sep_pos[2], sep_pos[3], sep_pos[4]]
     return ids, anchors, node_mask, word_count
-
 
 def pack_compact_docs(
     sv: SyntaxVocab, docs: List[RecDoc], max_seq_len: int
@@ -510,7 +547,6 @@ def pack_compact_docs(
         word_counts,
     )
 
-
 def generate_compact_dataset(
     sv: SyntaxVocab,
     n: int,
@@ -520,7 +556,6 @@ def generate_compact_dataset(
     docs = [sample_rec_doc(depth=fixed_depth) for _ in range(n)]
     x, anc, nm, y, wc = pack_compact_docs(sv, docs, max_seq_len)
     return x, anc, nm, y, wc, docs
-
 
 def measure_compression(sv: SyntaxVocab, docs: List[RecDoc]) -> Dict[str, float]:
     v1_w = v2_w = en_w = 0

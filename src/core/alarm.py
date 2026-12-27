@@ -32,9 +32,13 @@ def notify_ready(
     title: str = "AlphaLanguage",
     message: str = "Ready for command input.",
     sound: bool = True,
+    block: bool = False,
 ) -> Optional[threading.Thread]:
     """Show a persistent popup notification when CLI command input is ready."""
     if sys.platform == "win32":
+        if block:
+            _show_windows_popup(title, message, sound)
+            return None
         t = threading.Thread(
             target=_show_windows_popup,
             args=(title, message, sound),

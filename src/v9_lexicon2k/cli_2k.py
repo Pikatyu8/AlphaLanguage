@@ -85,7 +85,13 @@ def _test_live_sentence(
     )
 
 
-def run_lex2k_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_lex2k_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
+):
     cfg = Lexicon2KConfig()
     if ckpt_path is not None:
         cfg.ckpt_path = ckpt_path
@@ -128,7 +134,14 @@ def run_lex2k_mode(device: torch.device, eval_only: bool, ckpt_path: str | None)
     print("q - Quit")
     print("=" * 72)
 
-    notify_ready("AlphaLanguage - Lexicon 2K Ready", "2K Lexicon ready for command input.")
+    if not no_notif:
+        notify_ready(
+            "AlphaLanguage - Lexicon 2K Ready",
+            "2K Lexicon ready for command input.",
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / 4 / q]: ").strip().lower()

@@ -203,26 +203,6 @@
       "group": "Polarity",
       "meaning": "not / negation"
     },
-    "REL_1_1": {
-      "marker": "una",
-      "group": "Arity",
-      "meaning": "one-to-one (1:1)"
-    },
-    "REL_1_N": {
-      "marker": "ura",
-      "group": "Arity",
-      "meaning": "one-to-many (1:N)"
-    },
-    "REL_N_1": {
-      "marker": "usa",
-      "group": "Arity",
-      "meaning": "many-to-one (N:1)"
-    },
-    "REL_N_M": {
-      "marker": "uta",
-      "group": "Arity",
-      "meaning": "many-to-many (N:M)"
-    },
     "PAST": {
       "marker": "uka",
       "group": "Tense",
@@ -253,6 +233,16 @@
       "group": "Tense",
       "meaning": "conditional / would"
     },
+    "SOME": {
+      "marker": "umi",
+      "group": "Number",
+      "meaning": "some"
+    },
+    "NONE": {
+      "marker": "umo",
+      "group": "Number",
+      "meaning": "none / zero"
+    },
     "SG": {
       "marker": "ula",
       "group": "Number",
@@ -273,30 +263,50 @@
       "group": "Number",
       "meaning": "all / every"
     },
-    "SOME": {
-      "marker": "umi",
-      "group": "Number",
-      "meaning": "some"
+    "REL_1_1": {
+      "marker": "uta",
+      "group": "Arity",
+      "meaning": "one-to-one (1:1)"
     },
-    "NONE": {
-      "marker": "umo",
-      "group": "Number",
-      "meaning": "none / zero"
+    "REL_1_N": {
+      "marker": "ute",
+      "group": "Arity",
+      "meaning": "one-to-many (1:N)"
+    },
+    "REL_N_1": {
+      "marker": "uti",
+      "group": "Arity",
+      "meaning": "many-to-one (N:1)"
+    },
+    "REL_N_M": {
+      "marker": "uto",
+      "group": "Arity",
+      "meaning": "many-to-many (N:M)"
+    },
+    "DECL": {
+      "marker": "usa",
+      "group": "Mood",
+      "meaning": "declarative statement"
     },
     "Q": {
-      "marker": "une",
+      "marker": "use",
       "group": "Mood",
       "meaning": "question marker"
     },
     "IMP": {
-      "marker": "uni",
+      "marker": "usi",
       "group": "Mood",
       "meaning": "command / imperative"
     },
     "PASS": {
-      "marker": "uno",
+      "marker": "uso",
       "group": "Voice",
       "meaning": "passive voice (obj -> subj)"
+    },
+    "VERB": {
+      "marker": "ura",
+      "group": "Derive",
+      "meaning": "verbalizer (make verb)"
     },
     "NOM": {
       "marker": "ure",
@@ -312,6 +322,26 @@
       "marker": "uro",
       "group": "Derive",
       "meaning": "adverbializer (make adv)"
+    },
+    "AGT": {
+      "marker": "una",
+      "group": "Role",
+      "meaning": "agent / subject role"
+    },
+    "PAT": {
+      "marker": "une",
+      "group": "Role",
+      "meaning": "patient / object role"
+    },
+    "CAUS": {
+      "marker": "uni",
+      "group": "Role",
+      "meaning": "cause / condition role"
+    },
+    "TGT": {
+      "marker": "uno",
+      "group": "Role",
+      "meaning": "target / destination role"
     }
   },
   "entries": [

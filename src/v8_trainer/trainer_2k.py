@@ -91,7 +91,7 @@ def _show_cheatsheet(entries: List[Lex2KEntry]):
     print(f"  Total syllables:     {len(ALL_SYLLABLES)}")
 
     print("\n" + "-" * 78)
-    print("GRAMMAR MARKERS (23)")
+    print(f"GRAMMAR MARKERS ({len(GRAMMAR_MARKERS)})")
     print("-" * 78)
     for k, (m, g, desc) in GRAMMAR_MARKERS.items():
         print(f"  {m:4s} = {k:8s} [{g:8s}]  {desc}")
@@ -248,7 +248,7 @@ def _show_stats(items: List[Trainer2KItem], prog: TrainerProgress):
     print("=" * 78)
 
     tiers: List[Tuple[str, List[Trainer2KItem]]] = [
-        ("Grammar (23)", grammar),
+        (f"Grammar ({len(grammar)})", grammar),
         ("Top 50", lex[:50]),
         ("Top 150", lex[:150]),
         ("Top 500", lex[:500]),
@@ -433,7 +433,7 @@ def _drill_grammar_lab(entries: List[Lex2KEntry]):
             print("  [OK]" if ok else f"  [MISS] Correct: {ARITY_SHORT[ARITY_KEYS[arity_i]]} ('{GRAMMAR_MARKERS[ARITY_KEYS[arity_i]][0]}')")
 
         # Q3: Voice
-        print("\nQ3 (Voice): Is the sentence ACTIVE or PASSIVE ('uno')?")
+        print(f"\nQ3 (Voice): Is the sentence ACTIVE or PASSIVE ('{GRAMMAR_MARKERS['PASS'][0]}')?")
         a3 = input("Choice [1=ACTIVE / 2=PASSIVE]: ").strip()
         if a3 in ("1", "2"):
             ok = (int(a3) - 1) == voice
@@ -541,7 +541,7 @@ def run_trainer2k_mode():
     while True:
         print("\n" + "=" * 78)
         print("2K TRAINER MENU")
-        print("0 - Cheat sheet (33 syllables, 23 u-markers, 32 one-syllable roots)")
+        print(f"0 - Cheat sheet (33 syllables, {len(GRAMMAR_MARKERS)} u-markers, 32 one-syllable roots)")
         print("1 - Level 1: Recognition (AlphaLang -> Meaning, tiered Leitner boxes)")
         print("2 - Level 2: Active Recall (Meaning -> type AlphaLang word)")
         print("3 - Level 3: Grammar & Arity Lab (Tense, 1:1/1:N/N:1/N:M, Passive)")

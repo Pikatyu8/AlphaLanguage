@@ -51,8 +51,9 @@ def _print_ambient_lexicon(lex: AmbientLexicon):
     for axis, words, omit, adj_set in LEXICAL_AXES:
         tag = " (optional)" if omit else ""
         print(f"\n[{axis}{tag}]")
+        adj_m = GRAMMAR_MARKERS["ADJ"][0]
         items = [
-            f"{w}={' '.join([lex.word_for(w), 'uri']) if w in adj_set else lex.word_for(w)}"
+            f"{w}={' '.join([lex.word_for(w), adj_m]) if w in adj_set else lex.word_for(w)}"
             for w in words
         ]
         for i in range(0, len(items), 4):
@@ -153,7 +154,13 @@ def _quiz_ambient(lex: AmbientLexicon, cfg: AmbientConfig):
         _print_interlinear(al_words, en_gloss)
         print(f"  {summary}")
 
-def run_ambient_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_ambient_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
+):
     cfg = AmbientConfig()
     if ckpt_path is not None:
         cfg.ckpt_path = ckpt_path
@@ -202,7 +209,14 @@ def run_ambient_mode(device: torch.device, eval_only: bool, ckpt_path: str | Non
     print("q - Quit")
     print("=" * 78)
 
-    notify_ready("AlphaLanguage - Ambient Ready", "Ambient Descriptions ready for command input.")
+    if not no_notif:
+        notify_ready(
+            "AlphaLanguage - Ambient Ready",
+            "Ambient Descriptions ready for command input.",
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1-5 / q]: ").strip().lower()

@@ -459,7 +459,7 @@ class CompactConfig:
     # 4-layer Pre-LN Transformer reading agglutinative zero-marked Compact AlphaLang v2
     train_docs: int = 18000
     eval_docs: int = 1000
-    max_seq_len: int = 288
+    max_seq_len: int = 320
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4
@@ -531,18 +531,23 @@ class CoinageConfig:
 class RadioConfig:
     seed: int = 42
 
-    # 4-layer Pre-LN Transformer trained on Compact-R (radio dialect of Compact v2) with true syllable deletion
+    # 4-layer Pre-LN Transformers trained on Compact-R and Simple-R with iid/burst/part deletion
     train_docs: int = 18000
     eval_docs: int = 1000
-    max_seq_len: int = 336
+    max_seq_len: int = 512
+    simple_max_seq_len: int = 640
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4
-    epochs: int = 20
-    batch_size: int = 64
+    epochs: int = 24
+    batch_size: int = 48
+    simple_batch_size: int = 32
     lr: float = 1e-3
-    train_drop_max: float = 0.18
-    clean_batch_prob: float = 0.25
+    train_drop_max: float = 0.45
+    clean_batch_prob: float = 0.20
+    burst_batch_prob: float = 0.20
+    part_drop_prob: float = 0.15
 
     ckpt_path: str = "bin/alpha_radio.bin"
+    simple_ckpt_path: str = "bin/alpha_radio_v1.bin"
     noisy_v2_ckpt_path: str = "bin/alpha_compact_noisy.bin"
