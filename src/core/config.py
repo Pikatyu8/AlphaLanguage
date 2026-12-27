@@ -307,7 +307,7 @@ class Lexicon2KConfig:
     # MorphemeTransformer training (real syllable-level GPU workload)
     train_sentences: int = 40000
     eval_sentences: int = 2000
-    max_seq_len: int = 40
+    max_seq_len: int = 44
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 3
@@ -355,6 +355,7 @@ class MultiAgent16Config:
 
     ckpt_path: str = "bin/alpha_ma16.bin"
 
+
 @dataclass
 class AmbientConfig:
     seed: int = 42
@@ -363,7 +364,7 @@ class AmbientConfig:
     # AmbientListener Transformer training (raw 35-syllable vocabulary)
     train_scenes: int = 40000
     eval_scenes: int = 2000
-    max_seq_len: int = 96
+    max_seq_len: int = 104
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 3
@@ -373,6 +374,7 @@ class AmbientConfig:
 
     ckpt_path: str = "bin/alpha_ambient.bin"
 
+
 @dataclass
 class DiscourseConfig:
     seed: int = 42
@@ -381,7 +383,7 @@ class DiscourseConfig:
     train_docs: int = 24000
     eval_docs: int = 1000
     ood_docs: int = 500
-    max_seq_len: int = 208
+    max_seq_len: int = 240
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4
@@ -390,6 +392,7 @@ class DiscourseConfig:
     lr: float = 1e-3
 
     ckpt_path: str = "bin/alpha_discourse.bin"
+
 
 @dataclass
 class TacticalConfig:
@@ -408,7 +411,7 @@ class TacticalConfig:
     # Stage 1: TacticalListener (reads 31-word AlphaLang briefings at syllable level)
     train_briefings: int = 24000
     eval_briefings: int = 1500
-    max_seq_len: int = 128
+    max_seq_len: int = 144
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 3
@@ -438,7 +441,7 @@ class RecursiveSyntaxConfig:
     # 4-layer Pre-LN Transformer reading 60-90 word recursive AlphaLang passages at syllable level
     train_docs: int = 18000
     eval_docs: int = 1000
-    max_seq_len: int = 320
+    max_seq_len: int = 368
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4
@@ -456,7 +459,7 @@ class CompactConfig:
     # 4-layer Pre-LN Transformer reading agglutinative zero-marked Compact AlphaLang v2
     train_docs: int = 18000
     eval_docs: int = 1000
-    max_seq_len: int = 240
+    max_seq_len: int = 288
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4
@@ -479,7 +482,7 @@ class AlleyPPOConfig:
     # Stage 1: Compact v2 syllable listener for Scout radio reports
     train_reports: int = 18000
     eval_reports: int = 1500
-    max_seq_len: int = 40
+    max_seq_len: int = 48
     d_model: int = 128
     nhead: int = 4
     num_layers: int = 3
@@ -512,7 +515,7 @@ class CoinageConfig:
     train_docs: int = 24000
     eval_docs: int = 1000
     train_pool_size: int = 22000
-    max_seq_len: int = 112
+    max_seq_len: int = 128
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4
@@ -531,7 +534,7 @@ class RadioConfig:
     # 4-layer Pre-LN Transformer trained on Compact-R (radio dialect of Compact v2) with true syllable deletion
     train_docs: int = 18000
     eval_docs: int = 1000
-    max_seq_len: int = 288
+    max_seq_len: int = 336
     d_model: int = 192
     nhead: int = 6
     num_layers: int = 4

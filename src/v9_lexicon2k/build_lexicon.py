@@ -2,11 +2,19 @@ import csv
 import json
 import os
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass
-from typing import Dict, List, Tuple
+from typing import Dict, Iterator, List, Set, Tuple
 
 from src.core.config import Lexicon2KConfig
-from src.v9_lexicon2k.grammar import ALL_SYLLABLES, GRAMMAR_MARKERS, iter_content_words
+from src.v9_lexicon2k.grammar import ALL_SYLLABLES, GRAMMAR_MARKERS
+from src.v9_lexicon2k.phonosemantics import (
+    PREFIX_CLASSES,
+    classify_lexicon_word,
+    has_triple_vowel_str,
+    iter_prefixed_content_words,
+    render_prefix_table_md,
+)
 
 # Preferred canonical POS when a headword appears multiple times in CEFR-J
 POS_PRIORITY: Dict[str, int] = {
@@ -51,6 +59,7 @@ class Lex2KEntry:
     word: str
     syls: List[str]
     other_pos: str = ""
+    sem_class: str = ""
 
 
 def _load_frequencies(freq_csv: str) -> Dict[str, int]:
@@ -83,7 +92,6 @@ def _load_cefr_lemmas(
             f"CEFR CSV not found at '{cefr_csv}'. Check data/words_cefr/datasets/."
         )
     allowed = set(allowed_levels)
-    # word -> (canonical_pos, best_cefr, all_seen_pos)
     best: Dict[str, Tuple[str, str, List[str]]] = {}
     with open(cefr_csv, "r", encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f, delimiter=";")
@@ -115,18 +123,24 @@ def _load_cefr_lemmas(
 
 def _render_md_2k(entries: List[Lex2KEntry], cfg: Lexicon2KConfig) -> str:
     lines = [
-        "# AlphaLanguage 2K Lexicon (CEFR A1-B1 + Google Books Zipf)",
+        "# AlphaLanguage 2K Lexicon (Phonosemantic + CEFR A1-B1 + Google Books Zipf)",
         "",
         f"- **Total lexical roots:** {len(entries)}",
         f"- **Grammar markers (u-prefix):** {len(GRAMMAR_MARKERS)}",
         f"- **Syllable inventory ({len(ALL_SYLLABLES)}):** `{', '.join(ALL_SYLLABLES)}`",
-        "- **Rule:** Content roots NEVER contain `u`. All grammar markers start with `u`.",
+        "- **Rules:** Content roots NEVER contain `u` and NEVER contain 3+ consecutive vowels. "
+        "First syllable encodes POS & semantic class.",
         "",
-        "## Productive Grammar Markers",
-        "",
-        "| Key | Marker | Group | Meaning |",
-        "|---|---|---|---|",
     ]
+    lines.extend(render_prefix_table_md())
+    lines.extend(
+        [
+            "## Productive Grammar Markers",
+            "",
+            "| Key | Marker | Group | Meaning |",
+            "|---|---|---|---|",
+        ]
+    )
     for key, (marker, grp, meaning) in GRAMMAR_MARKERS.items():
         lines.append(f"| `{key}` | `{marker}` | {grp} | {meaning} |")
 
@@ -135,13 +149,14 @@ def _render_md_2k(entries: List[Lex2KEntry], cfg: Lexicon2KConfig) -> str:
             "",
             "## Lexical Roots (Sorted by Real Frequency)",
             "",
-            "| Rank | AlphaLang | English | POS | CEFR | Google Freq | Other POS (derive) |",
-            "|---:|---|---|---|---|---:|---|",
+            "| Rank | AlphaLang | English | POS | SemClass | CEFR | Google Freq | Other POS (derive) |",
+            "|---:|---|---|---|---|---|---:|---|",
         ]
     )
     for e in entries[:300]:
         lines.append(
-            f"| {e.rank} | `{e.word}` | {e.english} | {e.pos} | {e.cefr} | {e.freq:,} | {e.other_pos} |"
+            f"| {e.rank} | `{e.word}` | {e.english} | {e.pos} | `{e.sem_class}` | "
+            f"{e.cefr} | {e.freq:,} | {e.other_pos} |"
         )
     if len(entries) > 300:
         lines.append("")
@@ -158,16 +173,19 @@ def build_and_save_lexicon_2k(cfg: Lexicon2KConfig) -> List[Lex2KEntry]:
     for dw, dpos in DOMAIN_CONCEPTS:
         if dw not in lemmas:
             lemmas[dw] = (dpos, "DOM", [dpos])
+        else:
+            # Keep canonical DOMAIN_CONCEPTS POS so e.g. 'cool' stays a verb ('ri-')
+            _, cur_lvl, all_p = lemmas[dw]
+            if dpos not in all_p:
+                all_p.append(dpos)
+            lemmas[dw] = (dpos, cur_lvl, all_p)
 
     candidates = []
     for hw, (pos, lvl, all_p) in lemmas.items():
         others = ", ".join(p for p in all_p if p != pos)
         candidates.append((freqs.get(hw, 0), LEVEL_ORDER.get(lvl, 9), hw, pos, lvl, others))
 
-    # Strict real-world Zipf order: highest Google Books frequency first!
     candidates.sort(key=lambda item: (-item[0], item[1], item[2]))
-
-    # Keep top target_vocab_size plus any domain words that ranked lower
     selected = candidates[: cfg.target_vocab_size]
     selected_words = {item[2] for item in selected}
     domain_set = {dw for dw, _ in DOMAIN_CONCEPTS}
@@ -177,10 +195,21 @@ def build_and_save_lexicon_2k(cfg: Lexicon2KConfig) -> List[Lex2KEntry]:
 
     selected.sort(key=lambda item: (-item[0], item[1], item[2]))
 
-    gen = iter_content_words(cfg.max_syl)
+    # One shortest-first zero-VVV generator per phonosemantic prefix
+    gens: Dict[str, Iterator[Tuple[str, List[str]]]] = {
+        pc.prefix: iter_prefixed_content_words(pc.prefix, max_syl=4)
+        for pc in PREFIX_CLASSES
+    }
+    used_words: Set[str] = set()
     entries: List[Lex2KEntry] = []
+
     for rank, (freq, _, hw, pos, lvl, others) in enumerate(selected, 1):
+        pc = classify_lexicon_word(hw, pos)
+        gen = gens[pc.prefix]
         word, syls = next(gen)
+        while word in used_words:
+            word, syls = next(gen)
+        used_words.add(word)
         entries.append(
             Lex2KEntry(
                 rank=rank,
@@ -191,13 +220,18 @@ def build_and_save_lexicon_2k(cfg: Lexicon2KConfig) -> List[Lex2KEntry]:
                 word=word,
                 syls=syls,
                 other_pos=others,
+                sem_class=pc.key,
             )
         )
 
     os.makedirs(os.path.dirname(cfg.wiki_json), exist_ok=True)
     payload = {
-        "version": 1,
+        "version": 2,
         "syllables": ALL_SYLLABLES,
+        "phonosemantic_prefixes": {
+            pc.prefix: {"key": pc.key, "pos_group": pc.pos_group, "label": pc.label}
+            for pc in PREFIX_CLASSES
+        },
         "grammar_markers": {
             k: {"marker": v[0], "group": v[1], "meaning": v[2]}
             for k, v in GRAMMAR_MARKERS.items()
@@ -209,19 +243,25 @@ def build_and_save_lexicon_2k(cfg: Lexicon2KConfig) -> List[Lex2KEntry]:
     with open(cfg.wiki_md, "w", encoding="utf-8") as f:
         f.write(_render_md_2k(entries, cfg))
 
-    len1 = sum(1 for e in entries if len(e.syls) == 1)
-    len2 = sum(1 for e in entries if len(e.syls) == 2)
-    len3 = sum(1 for e in entries if len(e.syls) == 3)
-    core_entry = next((e for e in entries if e.english == "core"), None)
+    len_cnt = Counter(len(e.syls) for e in entries)
+    vvv_cnt = sum(1 for e in entries if has_triple_vowel_str(e.word))
     print(
-        f"Built {len(entries)} unambiguous roots "
-        f"(1-syl: {len1}, 2-syl: {len2}, 3-syl: {len3}) -> '{cfg.wiki_json}' & '{cfg.wiki_md}'"
+        f"Built {len(entries)} phonosemantic roots "
+        f"(1s:{len_cnt[1]}, 2s:{len_cnt[2]}, 3s:{len_cnt[3]}, 4s:{len_cnt[4]}, "
+        f"collisions:0, 3+vowels:{vvv_cnt}) -> '{cfg.wiki_json}' & '{cfg.wiki_md}'"
     )
-    if core_entry:
-        print(
-            f"Sanity check: 'core' is rank #{core_entry.rank} = '{core_entry.word}' "
-            f"({len(core_entry.syls)} syl, freq={core_entry.freq:,})!"
-        )
+    print("\nPrefix distribution:")
+    by_cls = Counter(e.sem_class for e in entries)
+    max_s = {pc.key: max((len(e.syls) for e in entries if e.sem_class == pc.key), default=0) for pc in PREFIX_CLASSES}
+    for pc in PREFIX_CLASSES:
+        cnt = by_cls.get(pc.key, 0)
+        print(f"  {pc.prefix + '-':4s} {pc.key:15s}: {cnt:3d} words (max_syl={max_s[pc.key]})")
+
+    print("\nSanity checks:")
+    for check_w in ("core", "drone", "repair", "cool", "system", "intelligence", "red", "broken", "go"):
+        ent = next((e for e in entries if e.english == check_w), None)
+        if ent is not None:
+            print(f"  '{check_w:12s}' -> '{ent.word:8s}' [{ent.sem_class}] ({len(ent.syls)} syl)")
     return entries
 
 

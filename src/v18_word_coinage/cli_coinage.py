@@ -5,7 +5,8 @@ from typing import List, Set
 import torch
 
 from src.core.alarm import notify_ready
-from src.core.config import CoinageConfig
+from src.core.config import CoinageConfig, Lexicon2KConfig
+from src.v9_lexicon2k.build_lexicon import load_lexicon_2k
 from src.v11_ambient.ambient_vocab import AXIS_LOOKUP
 from src.v15_recursive_syntax.syntax_gen import SyntaxVocab, load_syntax_vocab
 from src.v18_word_coinage.coinage_net import (
@@ -25,12 +26,11 @@ from src.v18_word_coinage.coinage_net import (
 from src.v18_word_coinage.neologism_store import (
     NeologismEntry,
     build_free_3syl_pools,
-    coin_fresh_word,
+    coin_concept_smart_interactive,
     load_neologisms,
     save_neologisms,
     validate_neologism_word,
 )
-
 
 def _print_neologisms(entries: List[NeologismEntry]):
     print("\n" + "=" * 78)
@@ -40,7 +40,8 @@ def _print_neologisms(entries: List[NeologismEntry]):
         print("  (empty — use command [2] or [3] to coin your first word!)")
         return
     for i, e in enumerate(entries, 1):
-        print(f"  [{i:2d}] '{e.word}' ({'-'.join(e.syls)}) [{e.status.upper()} | {e.source}] -> {e.gloss}")
+        cls_tag = f" | {e.sem_class}" if e.sem_class else ""
+        print(f"  [{i:2d}] '{e.word}' ({'-'.join(e.syls)}) [{e.status.upper()} | {e.source}{cls_tag}] -> {e.gloss}")
         print(f"       v2: {e.definition_v2}")
         print(f"       v1: {e.definition_v1}")
 
@@ -90,24 +91,9 @@ def _coin_and_save_agent(
     reserved: Set[str],
     cfg: CoinageConfig,
 ):
-    word, syls = coin_fresh_word(unseen_pool, entries, reserved)
-    doc = sample_coinage_doc(unseen_pool, set(unseen_pool), custom_words=[word, unseen_pool[0], unseen_pool[1]])
-    nd = doc.defs[0]
-    v2, v1, en = format_def_3tier(sv, nd)
-    gloss = en.split("= ", 1)[1].rstrip(".")
-    entry = NeologismEntry(
-        word=word,
-        syls=syls,
-        gloss=gloss,
-        definition_v2=" ".join(v2),
-        definition_v1=" ".join(v1),
-        source="agent",
-        status="candidate",
-    )
-    entries.append(entry)
-    save_neologisms(entries, cfg.neo_json)
-    print(f"\n  [AGENT COINED] '{word}' ({'-'.join(syls)}) -> {gloss}")
-    print(f"  Saved to '{cfg.neo_json}' (total={len(entries)}).")
+    _ = (sv, unseen_pool)
+    lex_entries = load_lexicon_2k(Lexicon2KConfig())
+    coin_concept_smart_interactive(lex_entries, entries, reserved, cfg.neo_json)
 
 
 def _human_coin_and_test(
