@@ -1,7 +1,7 @@
 {
-  "version": 1,
-  "count": 1,
-  "rule": "Content neologisms never contain 'u'; verified collision-free against lexicon_2k.json.",
+  "version": 2,
+  "count": 4,
+  "rule": "Phonosemantic prefix class; never contains 'u' or 3+ vowels; collision-free against lexicon_2k.json.",
   "entries": [
     {
       "word": "sorelo",
@@ -16,7 +16,55 @@
       "source": "human",
       "status": "locked",
       "notes": "",
-      "tags": []
+      "tags": [],
+      "sem_class": ""
+    },
+    {
+      "word": "nie",
+      "syls": [
+        "ni",
+        "e"
+      ],
+      "gloss": "Artificial Intelligence",
+      "definition_v2": "nie leso keane",
+      "definition_v1": "nie o leso keane",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "agent_ai"
+    },
+    {
+      "word": "rikoke",
+      "syls": [
+        "ri",
+        "ko",
+        "ke"
+      ],
+      "gloss": "align",
+      "definition_v2": "rikoke li ke",
+      "definition_v1": "rikoke o li ke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "verb_action"
+    },
+    {
+      "word": "kearo",
+      "syls": [
+        "ke",
+        "a",
+        "ro"
+      ],
+      "gloss": "human civilization",
+      "definition_v2": "kearo leo",
+      "definition_v1": "kearo o leo",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "noun_system"
     }
   ]
 }

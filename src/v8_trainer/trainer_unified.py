@@ -84,10 +84,11 @@ from src.v18_word_coinage.coinage_net import (
     format_ref_3tier,
     sample_coinage_doc,
 )
+from src.v9_lexicon2k.phonosemantics import classify_prefix, print_prefix_table
 from src.v18_word_coinage.neologism_store import (
     NeologismEntry,
     build_free_3syl_pools,
-    coin_fresh_word,
+    coin_concept_smart_interactive,
     load_neologisms,
     save_neologisms,
     validate_neologism_word,
@@ -160,9 +161,12 @@ def _describe_word_breakdown(
     else:
         aff_desc = "(none — zero-marked defaults apply: DECL/PRES/SG/REL_1_1/ACT/AFF)"
 
+    pc = classify_prefix(root)
+    cls_line = f"{pc.prefix}- [{pc.key}] {pc.label}" if pc is not None else "<unclassified>"
     print(f"  Compact v2:  {word}")
     print(f"  Compact-R:   {_word_to_radio_form(word)}")
     print(f"  Root:        {root or '<none>'} -> {root_gloss}")
+    print(f"  Prefix Cls:  {cls_line}")
     print(f"  u-Affixes:   {aff_desc}")
     return True
 
@@ -1428,25 +1432,8 @@ def _menu_neologisms(sv: SyntaxVocab, coin_cfg: CoinageConfig):
         elif cmd == "1":
             _print_neologisms(entries)
         elif cmd == "2":
-            word, syls = coin_fresh_word(unseen_pool, entries, reserved)
-            doc = sample_coinage_doc(
-                unseen_pool, set(unseen_pool), custom_words=[word, unseen_pool[0], unseen_pool[1]]
-            )
-            v2, v1, en = format_def_3tier(sv, doc.defs[0])
-            gloss = en.split("= ", 1)[1].rstrip(".")
-            entries.append(
-                NeologismEntry(
-                    word=word,
-                    syls=syls,
-                    gloss=gloss,
-                    definition_v2=" ".join(v2),
-                    definition_v1=" ".join(v1),
-                    source="agent",
-                    status="candidate",
-                )
-            )
-            save_neologisms(entries, coin_cfg.neo_json)
-            print(f"  [COINED] '{word}' ({'-'.join(syls)}) -> {gloss}")
+            lex_entries = load_lexicon_2k(Lexicon2KConfig())
+            coin_concept_smart_interactive(lex_entries, entries, reserved, coin_cfg.neo_json)
         elif cmd == "3":
             forbidden = reserved | {e.word for e in entries}
             raw_w = input("New AlphaLang word (2-4 syllables, NO 'u'): ").strip().lower()
@@ -1614,9 +1601,10 @@ def _menu_reference(
         print("  2 - Ambient 97 roots / 14 axes cheat sheet")
         print("  3 - Unified lookup (EN / AL / agglutinated word / marker / neologism)")
         print("  4 - 4-tier dialect architecture card (v1 / v2 / Compact-R / EN)")
+        print("  5 - Phonosemantic prefix table (all 32 content syllables)")
         print("  b - Back")
         print("=" * 78)
-        cmd = input("Choice [1-4 / b]: ").strip().lower()
+        cmd = input("Choice [1-5 / b]: ").strip().lower()
         if cmd == "b":
             return
         elif cmd == "1":
@@ -1627,6 +1615,8 @@ def _menu_reference(
             _unified_lookup(entries, al_to_entry, marker_to_info, coin_cfg)
         elif cmd == "4":
             _show_dialect_card()
+        elif cmd == "5":
+            print_prefix_table()
 
 
 def run_unified_trainer_mode():
