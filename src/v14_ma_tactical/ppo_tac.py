@@ -116,12 +116,17 @@ def _get_or_train_listener(
         y_ev = sample_tactical_missions(cfg.eval_briefings, device)
         x_ev, _ = render_tactical_briefings(vocab, y_ev, cfg.max_seq_len, device)
         ls = evaluate_tactical_listener(listener, x_ev, y_ev, device)
+        if ls["exact17"] >= 0.90:
+            print(
+                f"\nReused cached TacticalListener from '{LISTENER_CACHE_PATH}': "
+                f"Exact17={ls['exact17']*100:.1f}% | ToolAcc={ls['tool_acc']*100:.1f}% | "
+                f"ArityMCC={ls['arity_mcc']:.3f} | F1={ls['mean_f1']:.3f}"
+            )
+            return listener
         print(
-            f"\nReused cached TacticalListener from '{LISTENER_CACHE_PATH}': "
-            f"Exact17={ls['exact17']*100:.1f}% | ToolAcc={ls['tool_acc']*100:.1f}% | "
-            f"ArityMCC={ls['arity_mcc']:.3f} | F1={ls['mean_f1']:.3f}"
+            f"\n[WARN] Cached TacticalListener '{LISTENER_CACHE_PATH}' is stale "
+            f"(Exact17={ls['exact17']*100:.1f}%, ArityMCC={ls['arity_mcc']:.3f}) — retraining Stage 1..."
         )
-        return listener
 
     listener = train_tactical_listener(vocab, cfg, device)
     os.makedirs(os.path.dirname(LISTENER_CACHE_PATH), exist_ok=True)
@@ -567,6 +572,8 @@ def run_tactical_mode(
     eval_only: bool,
     ckpt_path: str | None,
     resume: bool = False,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
 ):
     cfg = TacticalConfig()
     if ckpt_path is not None:
@@ -634,14 +641,18 @@ def run_tactical_mode(
     print("q - Quit")
     print("=" * 78)
 
-    notify_ready(
-        title="AlphaLanguage - Tactical Ready",
-        message=(
-            f"Ready for command input.\n"
-            f"WITH-BRIEFING Win: {st_on['win']*100:.1f}%\n"
-            f"MUTED-BRIEFING Win: {st_off['win']*100:.1f}%"
-        ),
-    )
+    if not no_notif:
+        notify_ready(
+            title="AlphaLanguage - Tactical Ready",
+            message=(
+                f"Ready for command input.\n"
+                f"WITH-BRIEFING Win: {st_on['win']*100:.1f}%\n"
+                f"MUTED-BRIEFING Win: {st_off['win']*100:.1f}%"
+            ),
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1-4 / q]: ").strip().lower()

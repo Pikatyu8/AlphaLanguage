@@ -252,37 +252,49 @@ def main():
         action="store_true",
         help="Resume Stage 2 PPO from saved checkpoint (tactical mode)",
     )
+    parser.add_argument(
+        "--no-input-prompt",
+        action="store_true",
+        help="Exit automatically after training/eval without launching the interactive inspector",
+    )
+    parser.add_argument(
+        "--no-notif",
+        action="store_true",
+        help="Disable popup notification when a mode finishes",
+    )
     args = parser.parse_args()
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    nip = args.no_input_prompt
+    nnf = args.no_notif
     if args.mode == "unified-trainer":
         run_unified_trainer_mode()
     elif args.mode == "ambient-trainer":
         run_trainer_ambient_mode()
     elif args.mode == "discourse":
-        run_discourse_mode(device, args.eval_only, args.ckpt)
+        run_discourse_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "radio":
-        run_radio_mode(device, args.eval_only, args.ckpt)
+        run_radio_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "coinage":
-        run_coinage_mode(device, args.eval_only, args.ckpt)
+        run_coinage_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "alley-ppo":
-        run_alley_ppo_mode(device, args.eval_only, args.ckpt, resume=args.resume)
+        run_alley_ppo_mode(device, args.eval_only, args.ckpt, resume=args.resume, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "compact":
-        run_compact_mode(device, args.eval_only, args.ckpt)
+        run_compact_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "recursive":
-        run_recursive_syntax_mode(device, args.eval_only, args.ckpt)
+        run_recursive_syntax_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "tactical":
-        run_tactical_mode(device, args.eval_only, args.ckpt, resume=args.resume)
+        run_tactical_mode(device, args.eval_only, args.ckpt, resume=args.resume, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "world":
         run_ambient_world_mode(device, args.ckpt)
     elif args.mode == "ambient":
-        run_ambient_mode(device, args.eval_only, args.ckpt)
+        run_ambient_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "ma16":
-        run_ma16_mode(device, args.eval_only, args.ckpt)
+        run_ma16_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "trainer2k":
         run_trainer2k_mode()
     elif args.mode == "lex2k":
-        run_lex2k_mode(device, args.eval_only, args.ckpt)
+        run_lex2k_mode(device, args.eval_only, args.ckpt, no_input_prompt=nip, no_notif=nnf)
     elif args.mode == "trainer":
         run_trainer_mode()
     elif args.mode == "episodic":

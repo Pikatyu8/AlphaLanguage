@@ -82,7 +82,13 @@ def _inspect_random_world(
         print(f"    AL: {' '.join(al_w)}")
         print(f"    DiscourseListener: {status}")
 
-def run_discourse_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_discourse_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
+):
     cfg = DiscourseConfig()
     amb_cfg = AmbientConfig()
     if ckpt_path is not None:
@@ -131,7 +137,14 @@ def run_discourse_mode(device: torch.device, eval_only: bool, ckpt_path: str | N
     print("q - Quit")
     print("=" * 78)
 
-    notify_ready("AlphaLanguage - Discourse Ready", "DiscourseListener ready for command input.")
+    if not no_notif:
+        notify_ready(
+            "AlphaLanguage - Discourse Ready",
+            "DiscourseListener ready for command input.",
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / q]: ").strip().lower()

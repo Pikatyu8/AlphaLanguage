@@ -63,7 +63,7 @@ def train_ma16(
     prev_act = torch.full((B, 2), 4, dtype=torch.long, device=device)
     prev_emsg = torch.zeros((B, 2), dtype=torch.long, device=device)
 
-    mode_str = "ANCHORED (una/ura/usa/uta)" if cfg.anchor_wiki_arity else "PURE EMERGENT"
+    mode_str = "ANCHORED (uta/ute/uti/uto)" if cfg.anchor_wiki_arity else "PURE EMERGENT"
     print(f"Training Multi-Agent 16x16 Survival PPO ({B} envs on {device}, {mode_str})\n")
     print(
         f"{'Update':<9} | {'Win':<6} | {'1:1':<5} | {'1:N':<5} | {'N:1':<5} | {'N:M':<5} | "

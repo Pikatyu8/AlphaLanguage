@@ -265,7 +265,13 @@ def render_ma16_step(st: Dict, idx: int, scout_vocab: List[str], eng_vocab: List
         print("  " + " ".join(row))
 
 
-def run_ma16_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_ma16_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
+):
     cfg = MultiAgent16Config()
     if ckpt_path is not None:
         cfg.ckpt_path = ckpt_path
@@ -310,10 +316,14 @@ def run_ma16_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
     wins = [e for e in eps_comms if e["win"]]
     fails = [e for e in eps_comms if not e["win"]]
 
-    notify_ready(
-        "AlphaLanguage - MA16 Ready",
-        f"Ready for command input.\nWITH-COMMS Win: {wr_comms*100:.1f}%\nMUTED-SCOUT Win: {wr_muted*100:.1f}%",
-    )
+    if not no_notif:
+        notify_ready(
+            "AlphaLanguage - MA16 Ready",
+            f"Ready for command input.\nWITH-COMMS Win: {wr_comms*100:.1f}%\nMUTED-SCOUT Win: {wr_muted*100:.1f}%",
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1 / 2 / 3 / q]: ").strip().lower()

@@ -13,9 +13,9 @@ from src.core.config import AlleyPPOConfig
 from src.v12_ambient_world.alley_world import DIR_ARROWS
 from src.v15_recursive_syntax.syntax_gen import SyntaxVocab, load_syntax_vocab
 from src.v17_alley_ppo.alley_listener import (
-    SPEC_REPLIES,
     AlleyCompactListener,
     ScoutReportTables,
+    build_spec_replies,
     format_scout_report_3tier,
     get_or_train_alley_listener,
 )
@@ -456,6 +456,7 @@ def _describe_target(sv: SyntaxVocab, attrs: List[int]) -> str:
 
 
 def _replay_dialogue_3tier(sv: SyntaxVocab, ep: Dict, show_maps: bool = True):
+    spec_replies = build_spec_replies(sv)
     tgt_idx = ep["tgt_idx"]
     dec_idx = ep["decoy_idx"]
     print("\n" + "=" * 78)
@@ -481,7 +482,7 @@ def _replay_dialogue_3tier(sv: SyntaxVocab, ep: Dict, show_maps: bool = True):
         v2, v1, en = format_scout_report_3tier(
             sv, bool(fr["hs"]), ep["lm_attrs"][fr["si"]], fr["spos"], fr["sdst"], fr["qpos"], fr["qdst"]
         )
-        rv2, rv1, ren = SPEC_REPLIES[fr["rp"]]
+        rv2, rv1, ren = spec_replies[fr["rp"]]
         act_lbl = "CONFIRM_LOCK!" if fr["pa"] == 1 else "SEARCH"
         tag_s = f" [Nook #{fr['si']+1}{' =TARGET!' if fr['si']==tgt_idx else (' =DECOY!' if fr['si']==dec_idx else '')}]" if fr["hs"] else ""
 
@@ -538,6 +539,8 @@ def run_alley_ppo_mode(
     eval_only: bool,
     ckpt_path: str | None,
     resume: bool = False,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
 ):
     cfg = AlleyPPOConfig()
     if ckpt_path is not None:
@@ -603,10 +606,14 @@ def run_alley_ppo_mode(
     print("q - Quit")
     print("=" * 78)
 
-    notify_ready(
-        "AlphaLanguage - Alley PPO Ready",
-        f"WITH-COMMS Win: {st_on['win']*100:.1f}%\nMUTED-COMMS Win: {st_off['win']*100:.1f}%",
-    )
+    if not no_notif:
+        notify_ready(
+            "AlphaLanguage - Alley PPO Ready",
+            f"WITH-COMMS Win: {st_on['win']*100:.1f}%\nMUTED-COMMS Win: {st_off['win']*100:.1f}%",
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1-4 / q]: ").strip().lower()

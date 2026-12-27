@@ -13,6 +13,7 @@ from src.v9_lexicon2k.grammar import (
     GRAMMAR_MARKERS,
     NUMBER_KEYS,
     PAD_TOK,
+    PREFIX_MARKERS,
     SPACE_TOK,
     SYL_TO_ID,
     SYL_VOCAB_SIZE,
@@ -44,13 +45,18 @@ ALLEY_HEAD_NAMES = [n for n, _ in ALLEY_HEAD_SPECS]
 ALLEY_HEAD_DIMS = dict(ALLEY_HEAD_SPECS)
 ALLEY_PROB_DIM = sum(d for _, d in ALLEY_HEAD_SPECS)  # 51
 
-# Specialist reply 3-tier dictionary: (compact_v2, simplified_v1, english)
-SPEC_REPLIES: List[Tuple[str, str, str]] = [
-    (".", ".", "(silent — keep going)"),
-    ("keouki", "uki keo", "Continue searching."),
-    ("u", "u", "No, not the target — move on."),
-    ("oke", "mi oke", "Confirmed! That matches the target!"),
-]
+def build_spec_replies(sv: SyntaxVocab) -> List[Tuple[str, str, str]]:
+    """Build Specialist reply 3-tier dictionary dynamically from active grammar/lexicon."""
+    fut = GRAMMAR_MARKERS["FUT"][0]
+    neg = GRAMMAR_MARKERS["NEG"][0]
+    aff = PREFIX_MARKERS["AFF"]
+    go_w = sv.w("go")
+    return [
+        (".", ".", "(silent — keep going)"),
+        (f"{go_w}{fut}", f"{fut} {go_w}", "Continue searching."),
+        (neg, neg, "No, not the target — move on."),
+        (aff, aff, "Confirmed! That matches the target!"),
+    ]
 
 
 def _word_ids(word: str, width: int) -> List[int]:
@@ -210,10 +216,13 @@ def format_scout_report_3tier(
         qp = AXIS_LOOKUP["position"][0][q_pos_i]
         qd = AXIS_LOOKUP["distance"][0][q_dst_i]
         v2 = (
-            f"{_glue(sv.w('see'), ['u'])} "
-            f"{_glue(sv.w('go'), ['uki', 'une'])} {sv.w(qp)} {sv.w(qd)}"
+            f"{_glue(sv.w('see'), [GRAMMAR_MARKERS['NEG'][0]])} "
+            f"{_glue(sv.w('go'), [GRAMMAR_MARKERS['FUT'][0], GRAMMAR_MARKERS['Q'][0]])} {sv.w(qp)} {sv.w(qd)}"
         )
-        v1 = f"uke u {sv.w('see')}. une uki {sv.w('go')} {sv.w(qp)} {sv.w(qd)}"
+        v1 = (
+            f"{GRAMMAR_MARKERS['PRES'][0]} {GRAMMAR_MARKERS['NEG'][0]} {sv.w('see')}. "
+            f"{GRAMMAR_MARKERS['Q'][0]} {GRAMMAR_MARKERS['FUT'][0]} {sv.w('go')} {sv.w(qp)} {sv.w(qd)}"
+        )
         en = f"I see nothing here. Go {qp} ({qd}) to explore?"
         return v2, v1, en
 
@@ -377,12 +386,17 @@ def get_or_train_alley_listener(
         )
         x_ev, y_ev = _sample_reports(tables, cfg.eval_reports, device)
         st = evaluate_alley_listener(model, x_ev, y_ev)
+        if st["exact7"] >= 0.90:
+            print(
+                f"\nReused cached AlleyCompactListener '{cfg.listener_ckpt_path}': "
+                f"Exact7={st['exact7']*100:.1f}% | HasSight={st['has_acc']*100:.1f}% | "
+                f"LmMCC={st['lm_mcc']:.3f} | PolF1={st['pol_f1']:.3f}"
+            )
+            return model
         print(
-            f"\nReused cached AlleyCompactListener '{cfg.listener_ckpt_path}': "
-            f"Exact7={st['exact7']*100:.1f}% | HasSight={st['has_acc']*100:.1f}% | "
-            f"LmMCC={st['lm_mcc']:.3f} | PolF1={st['pol_f1']:.3f}"
+            f"\n[WARN] Cached AlleyCompactListener '{cfg.listener_ckpt_path}' is stale "
+            f"(Exact7={st['exact7']*100:.1f}%, PolF1={st['pol_f1']:.3f}) — retraining Stage 1..."
         )
-        return model
 
     print(
         f"\nStage 1: AlleyCompactListener ({cfg.train_reports:,} Compact v2 radio reports, "

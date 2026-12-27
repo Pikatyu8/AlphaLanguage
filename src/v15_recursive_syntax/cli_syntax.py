@@ -205,7 +205,13 @@ def _run_all_evals(
     )
 
 
-def run_recursive_syntax_mode(device: torch.device, eval_only: bool, ckpt_path: str | None):
+def run_recursive_syntax_mode(
+    device: torch.device,
+    eval_only: bool,
+    ckpt_path: str | None,
+    no_input_prompt: bool = False,
+    no_notif: bool = False,
+):
     cfg = RecursiveSyntaxConfig()
     if ckpt_path is not None:
         cfg.ckpt_path = ckpt_path
@@ -240,10 +246,14 @@ def run_recursive_syntax_mode(device: torch.device, eval_only: bool, ckpt_path: 
     print("q - Quit")
     print("=" * 78)
 
-    notify_ready(
-        "AlphaLanguage - Recursive Syntax Ready",
-        "RecursiveSyntaxListener ready for command input.",
-    )
+    if not no_notif:
+        notify_ready(
+            "AlphaLanguage - Recursive Syntax Ready",
+            "RecursiveSyntaxListener ready for command input.",
+            block=no_input_prompt,
+        )
+    if no_input_prompt:
+        return
 
     while True:
         cmd = input("\nSelect command [1-4 / q]: ").strip().lower()
