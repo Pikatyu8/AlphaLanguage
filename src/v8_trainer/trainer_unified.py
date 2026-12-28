@@ -960,33 +960,55 @@ def _print_en_examples(
     stop_w = pick("stop", "end")
     leg_w = pick("leg", "part")
 
-    examples: List[Tuple[str, str]] = [
-        ("1. Simple present (zero-marked defaults)", "man see house"),
-        ("2. Past negation + article dropped", "drone didn't repair the valve"),
-        ("3. Future question + VV+u hiatus split", "go+FUT+Q | not cool!"),
+    examples: List[Tuple[str, str, str]] = [
+        (
+            "1. Simple present (zero-marked defaults)",
+            "The man sees the house.",
+            "man see house",
+        ),
+        (
+            "2. Past negation + article dropped",
+            "The drone did not repair the valve.",
+            "drone didn't repair the valve",
+        ),
+        (
+            "3. Future question + VV+u hiatus split",
+            "Will you go? Do not cool!",
+            "go+FUT+Q | not cool!",
+        ),
         (
             "4. Numbers + arity (1:N, N:M) + passive",
+            "The valve is not repaired (1:N) by the drones; all sensors scan the two cores (N:M).",
             "drone+PL repair+1:N+PASS+NEG valve | sensor+ALL scan+N:M core+DU",
         ),
-        ("5. Regular derivation (ADJ / NOM / ADV)", "morning rain+ADJ hot+NOM bright+ADV"),
         (
-            "6. Causal + temporal link",
-            "because core+NEG cool | therefore sensor+PL change+FUT",
+            "5. Regular derivation (VERB / ADJ / NOM / ADV)",
+            "Morning, rainy, heat, brightly.",
+            "morning rain+ADJ hot+NOM bright+ADV",
+        ),
+        (
+            "6. Causal + temporal link with role prefixes",
+            "Because the core does not cool, the sensors will therefore change.",
+            "because core+CAUS+NEG cool | therefore sensor+EFF+PL change+FUT",
         ),
         (
             "7. Conditional safety order (if -> IMP NEG)",
-            "if forest cool+NEG | tree go+IMP+NEG below here",
+            "If the forest does not cool, do not go to the tree below here!",
+            "if forest+CAUS cool+NEG | tree+TGT go+IMP+NEG below here",
         ),
         (
             "8. Embedded relative clause (which) + spatial chain",
+            "An old red house that remains far away between the river and the mountain.",
             "old red house which remain far between river and mountain",
         ),
         (
             "9. Counterfactual Q + passive + concessive",
+            "Would the white beacon be dark, even though the tanks were not purged, if a windy storm remains?",
             "white beacon be+COND+Q dark | although tank+PL purge+PAST+PASS+NEG | if wind+ADJ storm remain",
         ),
         (
-            "10. Intricate Q + IF + OR + compositional modifier (cat/dog/four-legged)",
+            "10. Intricate Q + IF + OR + compositional modifier",
+            "Will the cat be red if the dog stops being yellow or four-legged?",
             f"{cat_w} be+FUT+Q red | if {dog_w} {stop_w} be yellow or four {leg_w}+ADJ",
         ),
     ]
@@ -995,8 +1017,9 @@ def _print_en_examples(
     print("PROGRESSIVE EN -> ALPHALANG EXAMPLES (1 simple -> 10 intricate)")
     print("Tip: paste any EN line straight into EN> to experiment!")
     print("=" * 78)
-    for title, expr in examples:
+    for title, orig_en, expr in examples:
         print(f"\n[{title}]")
+        print(f"  Original:   {orig_en}")
         print(f"  EN input:   {expr}")
         _render_en_translation(
             expr,

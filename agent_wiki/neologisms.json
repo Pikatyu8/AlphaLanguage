@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "count": 8,
+  "count": 7,
   "rule": "Phonosemantic prefix class; never contains 'u' or 3+ vowels; collision-free against lexicon_2k.json.",
   "entries": [
     {
@@ -18,53 +18,6 @@
       "notes": "",
       "tags": [],
       "sem_class": ""
-    },
-    {
-      "word": "nie",
-      "syls": [
-        "ni",
-        "e"
-      ],
-      "gloss": "Artificial Intelligence",
-      "definition_v2": "nie leso keane",
-      "definition_v1": "nie o leso keane",
-      "source": "agent",
-      "status": "candidate",
-      "notes": "",
-      "tags": [],
-      "sem_class": "agent_ai"
-    },
-    {
-      "word": "rikoke",
-      "syls": [
-        "ri",
-        "ko",
-        "ke"
-      ],
-      "gloss": "align",
-      "definition_v2": "rikoke li ke",
-      "definition_v1": "rikoke o li ke",
-      "source": "agent",
-      "status": "candidate",
-      "notes": "",
-      "tags": [],
-      "sem_class": "verb_action"
-    },
-    {
-      "word": "kearo",
-      "syls": [
-        "ke",
-        "a",
-        "ro"
-      ],
-      "gloss": "human civilization",
-      "definition_v2": "kearo leo",
-      "definition_v1": "kearo o leo",
-      "source": "agent",
-      "status": "candidate",
-      "notes": "",
-      "tags": [],
-      "sem_class": "noun_system"
     },
     {
       "word": "nio",
@@ -98,36 +51,66 @@
       "sem_class": "noun_system"
     },
     {
-      "word": "rikoki",
+      "word": "nika",
       "syls": [
-        "ri",
-        "ko",
-        "ki"
+        "ni",
+        "ka"
       ],
-      "gloss": "align",
-      "definition_v2": "rikoki rikoke",
-      "definition_v1": "rikoki o rikoke",
+      "gloss": "opponent",
+      "definition_v2": "nika li ke",
+      "definition_v1": "nika o li ke",
       "source": "agent",
       "status": "candidate",
       "notes": "",
       "tags": [],
-      "sem_class": "verb_action"
+      "sem_class": "agent_ai"
     },
     {
-      "word": "katiri",
+      "word": "katiro",
       "syls": [
         "ka",
         "ti",
-        "ri"
+        "ro"
       ],
       "gloss": "align",
-      "definition_v2": "katiri rikoke",
-      "definition_v1": "katiri o rikoke",
+      "definition_v2": "katiro katiri",
+      "definition_v1": "katiro o katiri",
       "source": "agent",
       "status": "candidate",
       "notes": "",
       "tags": [],
       "sem_class": "noun_abstract"
+    },
+    {
+      "word": "nie",
+      "syls": [
+        "ni",
+        "e"
+      ],
+      "gloss": "luna",
+      "definition_v2": "nie li ke",
+      "definition_v1": "nie o li ke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "agent_ai"
+    },
+    {
+      "word": "rikoke",
+      "syls": [
+        "ri",
+        "ko",
+        "ke"
+      ],
+      "gloss": "align",
+      "definition_v2": "rikoke katiro",
+      "definition_v1": "rikoke o katiro",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "verb_action"
     }
   ]
 }
