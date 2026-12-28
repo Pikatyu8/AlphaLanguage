@@ -1,6 +1,6 @@
 {
   "version": 2,
-"count": 9,
+  "count": 14,
   "rule": "Phonosemantic prefix class; never contains 'u' or 3+ vowels; collision-free against lexicon_2k.json.",
   "entries": [
     {
@@ -96,6 +96,133 @@
       "notes": "",
       "tags": [],
       "sem_class": "agent_ai"
+    },
+    {
+      "word": "nie",
+      "syls": [
+        "ni",
+        "e"
+      ],
+      "gloss": "barrier",
+      "definition_v2": "nie teke",
+      "definition_v1": "nie o teke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "agent_ai"
+    },
+    {
+      "word": "katiro",
+      "syls": [
+        "ka",
+        "ti",
+        "ro"
+      ],
+      "gloss": "hatred",
+      "definition_v2": "katiro kameri",
+      "definition_v1": "katiro o kameri",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "noun_abstract"
+    },
+    {
+      "word": "rikoki",
+      "syls": [
+        "ri",
+        "ko",
+        "ki"
+      ],
+      "gloss": "hate",
+      "definition_v2": "rikoki kameri",
+      "definition_v1": "rikoki o kameri",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "verb_action"
+    },
+    {
+      "word": "katisa",
+      "syls": [
+        "ka",
+        "ti",
+        "sa"
+      ],
+      "gloss": "hate",
+      "definition_v2": "katisa katiro",
+      "definition_v1": "katisa o katiro",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "noun_abstract"
+    },
+    {
+      "word": "rikoma",
+      "syls": [
+        "ri",
+        "ko",
+        "ma"
+      ],
+      "gloss": "collapse",
+      "definition_v2": "rikoma li ke",
+      "definition_v1": "rikoma o li ke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "verb_action"
+    },
+    {
+      "word": "katise",
+      "syls": [
+        "ka",
+        "ti",
+        "se"
+      ],
+      "gloss": "collapse",
+      "definition_v2": "katise li ke",
+      "definition_v1": "katise o li ke",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "noun_abstract"
+    },
+    {
+      "word": "katisi",
+      "syls": [
+        "ka",
+        "ti",
+        "si"
+      ],
+      "gloss": "envy",
+      "definition_v2": "katisi kameri",
+      "definition_v1": "katisi o kameri",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "noun_abstract"
+    },
+    {
+      "word": "rikome",
+      "syls": [
+        "ri",
+        "ko",
+        "me"
+      ],
+      "gloss": "envy",
+      "definition_v2": "rikome kameri",
+      "definition_v1": "rikome o kameri",
+      "source": "agent",
+      "status": "candidate",
+      "notes": "",
+      "tags": [],
+      "sem_class": "verb_action"
     }
   ]
 }
