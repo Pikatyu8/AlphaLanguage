@@ -20,21 +20,6 @@
       "sem_class": ""
     },
     {
-      "word": "nie",
-      "syls": [
-        "ni",
-        "e"
-      ],
-      "gloss": "Artificial Intelligence",
-      "definition_v2": "nie leso keane",
-      "definition_v1": "nie o leso keane",
-      "source": "agent",
-      "status": "candidate",
-      "notes": "",
-      "tags": [],
-      "sem_class": "agent_ai"
-    },
-    {
       "word": "rikoke",
       "syls": [
         "ri",
@@ -49,22 +34,6 @@
       "notes": "",
       "tags": [],
       "sem_class": "verb_action"
-    },
-    {
-      "word": "kearo",
-      "syls": [
-        "ke",
-        "a",
-        "ro"
-      ],
-      "gloss": "human civilization",
-      "definition_v2": "kearo leo",
-      "definition_v1": "kearo o leo",
-      "source": "agent",
-      "status": "candidate",
-      "notes": "",
-      "tags": [],
-      "sem_class": "noun_system"
     },
     {
       "word": "nio",
@@ -96,22 +65,6 @@
       "notes": "",
       "tags": [],
       "sem_class": "noun_system"
-    },
-    {
-      "word": "rikoki",
-      "syls": [
-        "ri",
-        "ko",
-        "ki"
-      ],
-      "gloss": "align",
-      "definition_v2": "rikoki rikoke",
-      "definition_v1": "rikoki o rikoke",
-      "source": "agent",
-      "status": "candidate",
-      "notes": "",
-      "tags": [],
-      "sem_class": "verb_action"
     },
     {
       "word": "katiri",
